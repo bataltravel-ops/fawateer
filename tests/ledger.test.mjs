@@ -1,0 +1,77 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { addInvoice, voidInvoice, addPayment } from '../js/core/state.js';
+import { balanceUSD, statement, debtors } from '../js/core/ledger.js';
+import { base, draft } from './fixtures.mjs';
+
+function withInvoiceAndPayment() {
+  let s = base();
+  const r = addInvoice(s, draft());
+  s = addPayment(r.state, { date: '2026-12-06T12:00:00', customerId: 'c1', usd: 0, syp: 550, rate: 110 });
+  return { s, inv: r.invoice };
+}
+test('addInvoice numbers and increments', () => {
+  const s = base();
+  const r = addInvoice(s, draft());
+  assert.equal(r.invoice.no, 100);
+  assert.equal(r.state.settings.nextInvoiceNo, 101);
+  assert.equal(s.invoices.length, 0, 'input state not mutated');
+  assert.equal(s.settings.nextInvoiceNo, 100);
+});
+test('balance = opening + unpaid - payments', () => {
+  assert.equal(balanceUSD(withInvoiceAndPayment().s, 'c1'), 9.95);
+});
+test('balance unchanged after rate change', () => {
+  const { s } = withInvoiceAndPayment();
+  const s2 = { ...s, settings: { ...s.settings, rate: 150 } };
+  assert.equal(balanceUSD(s2, 'c1'), 9.95);
+});
+test('void reverses debt', () => {
+  const { s, inv } = withInvoiceAndPayment();
+  const s2 = voidInvoice(s, inv.id, 'خطأ');
+  assert.equal(balanceUSD(s2, 'c1'), 5);
+  assert.equal(s2.invoices[0].voided, true);
+  assert.equal(s2.invoices[0].voidReason, 'خطأ');
+});
+test('overpayment gives credit', () => {
+  const { s } = withInvoiceAndPayment();
+  const s2 = addPayment(s, { date: '2026-12-07T09:00:00', customerId: 'c1', usd: 30, syp: 0, rate: 110 });
+  assert.equal(balanceUSD(s2, 'c1'), -20.05);
+});
+test('statement rows with running balance', () => {
+  const rows = statement(withInvoiceAndPayment().s, 'c1');
+  assert.deepEqual(rows.map(r => r.kind), ['opening', 'invoice', 'payment']);
+  assert.equal(rows[1].debit, 19.95);
+  assert.equal(rows[1].credit, 15);
+  assert.equal(rows[2].credit, 5);
+  assert.equal(rows.at(-1).balance, 9.95);
+});
+test('debtors sorted desc, positive only', () => {
+  let { s } = withInvoiceAndPayment();
+  s = { ...s, customers: [...s.customers,
+    { id: 'c2', name: 'ب', openingUSD: 50, special: {}, discountPct: 0 },
+    { id: 'c3', name: 'ج', openingUSD: 0, special: {}, discountPct: 0 }] };
+  assert.deepEqual(debtors(s).map(d => [d.customer.id, d.balance]), [['c2', 50], ['c1', 9.95]]);
+});
+
+// --- review fixes ---
+import { voidPayment } from '../js/core/state.js';
+import { daySales } from '../js/core/inventory.js';
+test('void keeping the payment moves it to a separate payment', () => {
+  const { s, inv } = withInvoiceAndPayment();
+  const s2 = voidInvoice(s, inv.id, 'خطأ', { keepPayment: true });
+  // opening 10 - invoice paid 15 - later payment 5
+  assert.equal(balanceUSD(s2, 'c1'), -10);
+  const kept = s2.payments.find(p => p.fromInvoice === inv.id);
+  assert.equal(kept.usd, 5); assert.equal(kept.syp, 1100); assert.equal(kept.rate, 110);
+  assert.equal(daySales(s2, '2026-12-06').cashUSD, 0);
+  assert.equal(daySales(s2, '2026-12-06').paymentsUSD, 5);
+});
+test('voided payment no longer counts', () => {
+  const { s } = withInvoiceAndPayment();
+  const p = s.payments[0];
+  const s2 = voidPayment(s, p.id, 'خطأ');
+  assert.equal(balanceUSD(s2, 'c1'), 14.95);
+  assert.equal(s2.payments[0].voided, true);
+  assert.equal(daySales(s2, '2026-12-06').paymentsSYP, 0);
+});

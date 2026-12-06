@@ -1,0 +1,38 @@
+import { h, raw, route, store, today, render } from '../app.js';
+import { dayReport, daySales } from '../core/inventory.js';
+import { fmtUSD, fmtSYP } from '../core/money.js';
+
+let day = null, pickedOn = null;
+function reports() {
+  const st = store.get();
+  if (!day || pickedOn !== today()) { day = today(); pickedOn = today(); }
+  const s = daySales(st, day);
+  const rows = dayReport(st, day);
+  const z = v => v ? v : '';
+  return {
+    title: 'التقارير',
+    html: h`<div class="group" style="margin-bottom:14px"><div class="field"><label>اليوم</label><input type="date" class="ltr" value="${day}" data-day max="${today()}"></div></div>
+      <div class="cards">
+        <div class="card"><div class="k">المبيعات (${s.invoices} فاتورة)</div><div class="v">${fmtUSD(s.totalUSD)}</div></div>
+        <div class="card"><div class="k">ديون جديدة</div><div class="v" style="color:var(--red)">${fmtUSD(s.newDebtUSD)}</div></div>
+        <div class="card"><div class="k">نقد مع الفواتير</div><div class="v">${fmtUSD(s.cashUSD)}</div><div class="v2">${fmtSYP(s.cashSYP)}</div></div>
+        <div class="card"><div class="k">تحصيل ديون</div><div class="v" style="color:var(--green)">${fmtUSD(s.paymentsUSD)}</div><div class="v2">${fmtSYP(s.paymentsSYP)}</div></div>
+      </div>
+      <div class="cards" style="grid-template-columns:1fr;margin-top:10px">
+        <div class="card"><div class="k">مجموع النقد الذي يجب أن يكون معك اليوم</div><div class="v">${fmtUSD(s.cashUSD + s.paymentsUSD)}</div><div class="v2">${fmtSYP(s.cashSYP + s.paymentsSYP)}</div></div>
+      </div>
+      <p class="section-h">جرد البضاعة لهذا اليوم</p>
+      ${rows.length ? h`<div class="group scroll-x"><table class="tbl wide"><thead><tr>
+          <th>المادة</th><th>أول اليوم</th><th>تحميل</th><th>مبيع</th><th>هدايا</th><th>تبديل</th><th>تالف</th><th>تفريغ</th><th>فرق الجرد</th><th>المتوقع</th><th>تالف بالسيارة</th></tr></thead><tbody>
+        ${rows.map(r => h`<tr><td>${r.name}</td><td>${r.opening.good}</td><td>${z(r.load)}</td><td>${z(r.sold)}</td><td>${z(r.gift)}</td><td>${z(r.exchange)}</td><td>${z(r.damage)}</td><td>${z(r.unloadGood)}</td><td class="${r.adjust < 0 ? 'neg' : ''}">${r.adjust ? (r.adjust > 0 ? '+' : '') + r.adjust : ''}</td>
+          <td class="${r.expected.good < 0 ? 'neg' : ''}"><b>${r.expected.good}</b></td><td class="dmg">${z(r.expected.damaged)}</td></tr>`)}
+      </tbody></table></div>
+      <p class="section-f">المتوقع = أول اليوم + التحميل − المبيع − الهدايا − التبديل − التالف − التفريغ${rows.some(r => r.adjust) ? ' ± تصحيح الجرد' : ''}. المرتجع من الفواتير يُضاف إلى "تالف بالسيارة".</p>`
+      : h`<div class="empty">لا توجد حركة في هذا اليوم</div>`}`,
+    mount(main) {
+      const d = main.querySelector('[data-day]');
+      d.onchange = () => { day = d.value || today(); pickedOn = today(); render(); };
+    },
+  };
+}
+export function register() { route('reports', reports); }

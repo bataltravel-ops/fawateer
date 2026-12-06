@@ -1,0 +1,53 @@
+export function uid() {
+  return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+}
+
+export function emptyState() {
+  return {
+    version: 1,
+    settings: { storeName: '', taxNo: '', address: '', phone: '', rate: 0, rounding: 1, nextInvoiceNo: 1 },
+    products: [], customers: [], invoices: [], payments: [], moves: [],
+  };
+}
+
+export function addInvoice(state, draft) {
+  const invoice = { returns: [], paidUSD: 0, paidSYP: 0, ...draft, id: uid(), no: state.settings.nextInvoiceNo, voided: false, voidReason: '' };
+  return {
+    state: { ...state, invoices: [...state.invoices, invoice], settings: { ...state.settings, nextInvoiceNo: state.settings.nextInvoiceNo + 1 } },
+    invoice,
+  };
+}
+
+// keepPayment: money already paid on the invoice stays on the customer's account as a separate payment
+export function voidInvoice(state, id, reason, { keepPayment = false } = {}) {
+  const inv = state.invoices.find(i => i.id === id);
+  let next = { ...state, invoices: state.invoices.map(i => i.id === id ? { ...i, voided: true, voidReason: reason || '' } : i) };
+  const usd = Math.round(((inv.paidUSD || 0) + (inv.paidAdjUSD || 0)) * 100) / 100, syp = inv.paidSYP || 0;
+  if (keepPayment && inv.customerId && (usd || syp)) {
+    next = addPayment(next, { date: inv.date, customerId: inv.customerId, usd, syp, rate: inv.rate, note: `من الفاتورة الملغاة #${inv.no}`, fromInvoice: inv.id });
+  }
+  return next;
+}
+
+export function voidPayment(state, id, reason) {
+  return { ...state, payments: state.payments.map(p => p.id === id ? { ...p, voided: true, voidReason: reason || '' } : p) };
+}
+
+export function addPayment(state, p) {
+  return { ...state, payments: [...state.payments, { usd: 0, syp: 0, note: '', ...p, id: p.id || uid() }] };
+}
+
+export function addMoves(state, moves) {
+  return { ...state, moves: [...state.moves, ...moves.map(m => ({ ...m, id: m.id || uid() }))] };
+}
+
+export function upsert(state, coll, item) {
+  const list = state[coll];
+  const exists = list.some(x => x.id === item.id);
+  const next = exists ? list.map(x => x.id === item.id ? item : x) : [...list, { ...item, id: item.id || uid() }];
+  return { ...state, [coll]: next };
+}
+
+export function setSettings(state, patch) {
+  return { ...state, settings: { ...state.settings, ...patch } };
+}
