@@ -3,11 +3,39 @@ import { totalsUSD, totalsSYP } from './core/invoice.js';
 import { statement } from './core/ledger.js';
 import { fmtUSD, fmtSYP, toSYP, usd2 } from './core/money.js';
 import { fmtDate } from './app.js';
+import { watermarkMask, STRENGTHS } from './core/watermark.js';
+
+// the logo is decoded once and reused; call loadLogo(settings) before drawing
+let logo = { src: '', img: null };
+export function loadLogo(s) {
+  if (!s.logo) { logo = { src: '', img: null }; return Promise.resolve(); }
+  if (logo.src === s.logo && logo.img) return Promise.resolve();
+  return new Promise(res => {
+    const img = new Image();
+    img.onload = () => { logo = { src: s.logo, img }; res(); };
+    img.onerror = () => res();
+    img.src = s.logo;
+  });
+}
+
+function drawWatermark(ctx, height, s) {
+  if (!s.logo || logo.src !== s.logo || !logo.img) return;
+  const img = logo.img;
+  const k = Math.min(260 / img.width, 260 / img.height, 1.5);
+  const w = Math.round(img.width * k), h = Math.round(img.height * k);
+  const t = document.createElement('canvas'); t.width = w; t.height = h;
+  const tc = t.getContext('2d'); tc.drawImage(img, 0, 0, w, h);
+  const mask = watermarkMask(tc.getImageData(0, 0, w, h).data, w, h, STRENGTHS[s.logoStrength] || STRENGTHS.medium);
+  const dots = tc.createImageData(w, h);
+  for (let i = 0; i < mask.length; i++) if (mask[i]) dots.data[i * 4 + 3] = 255; // black dot, else transparent
+  tc.clearRect(0, 0, w, h); tc.putImageData(dots, 0, 0);
+  ctx.drawImage(t, Math.round((W - w) / 2), Math.round((height - h) / 2));
+}
 
 const W = 384, M = 6;
 const FONT = '-apple-system, "SF Arabic", "Geeza Pro", Tahoma, Arial, sans-serif';
 
-function pen() {
+function pen(s = {}) {
   const c = document.createElement('canvas');
   c.width = W; c.height = 12000;
   const x = c.getContext('2d');
@@ -40,7 +68,10 @@ function pen() {
     finish() {
       const out = document.createElement('canvas');
       out.width = W; out.height = Math.ceil(y + 12);
-      const o = out.getContext('2d'); o.fillStyle = '#fff'; o.fillRect(0, 0, W, out.height); o.drawImage(c, 0, 0);
+      const o = out.getContext('2d'); o.fillStyle = '#fff'; o.fillRect(0, 0, W, out.height);
+      drawWatermark(o, out.height, s);
+      o.globalCompositeOperation = 'multiply'; // text on top, the logo dots stay visible behind it
+      o.drawImage(c, 0, 0);
       return out;
     },
   };
@@ -61,6 +92,8 @@ function header(p, st) {
   const s = st.settings;
   if (s.storeName) p.wrapCenter(s.storeName, 28, true);
   if (s.taxNo) { p.center(`الرقم الضريبي: ${s.taxNo}`, 19); p.nl(25); }
+  if (s.commercialReg) { p.center(`السجل التجاري: ${s.commercialReg}`, 19); p.nl(25); }
+  if (s.industrialReg) { p.center(`السجل الصناعي: ${s.industrialReg}`, 19); p.nl(25); }
   if (s.address) p.wrapCenter(s.address, 19, false);
   if (s.phone) { p.center(`جوال: ${s.phone}`, 19); p.nl(25); }
   p.dash();
@@ -77,7 +110,7 @@ function balanceLines(p, bal, title) {
 }
 
 export function drawInvoice(inv, st, currency) {
-  const p = pen();
+  const p = pen(st.settings);
   const step = inv.rounding ?? st.settings.rounding ?? 1;
   const isSYP = currency === 'SYP';
   const cust = st.customers.find(c => c.id === inv.customerId);
@@ -121,7 +154,7 @@ export function drawInvoice(inv, st, currency) {
 }
 
 export function drawPayment(pay, st) {
-  const p = pen();
+  const p = pen(st.settings);
   const cust = st.customers.find(c => c.id === pay.customerId);
   header(p, st);
   p.box('إيصال استلام دفعة', 22);
@@ -140,7 +173,7 @@ export function drawPayment(pay, st) {
 }
 
 export function drawTest(st) {
-  const p = pen();
+  const p = pen(st.settings);
   header(p, st);
   p.box('صفحة تجربة', 24);
   p.right('الطابعة تعمل بشكل صحيح ✓', 22); p.nl(32);

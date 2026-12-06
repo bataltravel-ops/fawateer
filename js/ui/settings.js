@@ -5,6 +5,35 @@ import * as printer from '../printer.js';
 import * as sync from '../sync.js';
 import { fmtDate } from '../app.js';
 
+// shrink the picked photo to a small greyscale PNG (max 300px) so it stays light for storage and sync
+function shrinkImage(file) {
+  return new Promise((res, rej) => {
+    const img = new Image();
+    img.onload = () => {
+      const k = Math.min(1, 300 / Math.max(img.width, img.height));
+      const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      const x = c.getContext('2d'); x.drawImage(img, 0, 0, c.width, c.height);
+      const d = x.getImageData(0, 0, c.width, c.height);
+      for (let i = 0; i < d.data.length; i += 4) { const l = 0.299 * d.data[i] + 0.587 * d.data[i + 1] + 0.114 * d.data[i + 2]; d.data[i] = d.data[i + 1] = d.data[i + 2] = l; }
+      x.putImageData(d, 0, 0);
+      URL.revokeObjectURL(img.src);
+      res(c.toDataURL('image/png'));
+    };
+    img.onerror = rej;
+    img.src = URL.createObjectURL(file);
+  });
+}
+
+// show a sample invoice so the watermark strength can be judged
+async function previewSample() {
+  const st = store.get();
+  const { printOrShare } = await import('./print-flow.js');
+  const sample = { id: 'sample', no: st.settings.nextInvoiceNo, date: new Date().toISOString().slice(0, 16), customerId: null, rate: st.settings.rate || 1, rounding: st.settings.rounding || 1, discountPct: 0,
+    lines: (st.products.length ? st.products.slice(0, 4) : [{ id: 'x', name: 'مادة تجريبية', unit: 'قطعة', priceUSD: 1 }]).map(p => ({ productId: p.id, name: p.name, unit: p.unit, qty: 2, priceUSD: p.priceUSD })),
+    returns: [], paidUSD: 0, paidSYP: 0 };
+  printOrShare({ invoice: sample, previewOnly: true });
+}
+
 const menuRow = (href, color, icon, title, val = '') =>
   h`<a class="row icon" href="#/${href}"><span class="ico" style="background:${color}">${raw(icons[icon])}</span><span class="grow title">${title}</span><span class="val">${val}</span><span class="chev"></span></a>`;
 
@@ -38,10 +67,24 @@ function settings() {
       <div class="group">
         ${f('storeName', 'اسم المتجر', 'مثال: مؤسسة النور للتوزيع')}
         ${f('taxNo', 'الرقم الضريبي', '000000', 'text', 'numeric', 'ltr')}
+        ${f('commercialReg', 'السجل التجاري', '—', 'text', 'text', 'ltr')}
+        ${f('industrialReg', 'السجل الصناعي', '—', 'text', 'text', 'ltr')}
         ${f('address', 'العنوان', 'المدينة، الشارع')}
         ${f('phone', 'رقم الجوال', '09xx xxx xxx', 'tel', 'tel', 'ltr')}
       </div>
-      <p class="section-f">تُطبع هذه المعلومات تلقائياً في أعلى كل فاتورة.</p>
+      <p class="section-f">تُطبع هذه المعلومات تلقائياً في أعلى كل فاتورة. الخانة الفارغة لا تُطبع.</p>
+      <p class="section-h">اللوغو (علامة مائية وسط الفاتورة)</p>
+      <div class="group">
+        ${s.logo ? h`<div class="row" style="justify-content:center;padding:14px"><img src="${s.logo}" alt="اللوغو" style="max-width:140px;max-height:140px;border-radius:8px;background:#fff"></div>
+          <div class="field"><label>شدة العلامة</label><select data-k="logoStrength">
+            ${[['light', 'خفيفة'], ['medium', 'متوسطة'], ['strong', 'واضحة']].map(([v, t]) => h`<option value="${v}" ${(s.logoStrength || 'medium') === v ? 'selected' : ''}>${t}</option>`)}
+          </select></div>
+          <button class="row action" data-preview-logo>معاينة على فاتورة</button>
+          <label class="row action">تغيير الصورة<input type="file" accept="image/*" hidden data-logo></label>
+          <button class="row danger" data-logo-del>حذف اللوغو</button>`
+        : h`<label class="row action">اختيار صورة اللوغو<input type="file" accept="image/*" hidden data-logo></label>`}
+      </div>
+      <p class="section-f">الطابعة الحرارية تطبع أسود وأبيض فقط، لذلك يظهر اللوغو كنقاط باهتة خلف الكتابة.</p>
       <p class="section-h">العملة</p>
       <div class="group">
         <div class="field"><label>سعر الصرف</label><input data-k="rate" class="ltr" inputmode="decimal" value="${s.rate || ''}" placeholder="0"><span class="suffix">ل.س</span></div>
@@ -60,10 +103,18 @@ function settings() {
         let v = el.value.trim();
         if (k === 'rate') v = num(v);
         if (k === 'rounding') v = Number(v);
+        if (k === 'logoStrength') { store.set(st => setSettings(st, { logoStrength: v })); toast('تم الحفظ'); return; }
         if (k === 'nextInvoiceNo') { v = Math.max(1, Math.floor(num(v))); }
         store.set(st => setSettings(st, { [k]: v }), { render: k === 'rate' });
         toast('تم الحفظ');
       }));
+      main.querySelectorAll('[data-logo]').forEach(inp => inp.addEventListener('change', async () => {
+        const file = inp.files[0]; if (!file) return;
+        try { const logo = await shrinkImage(file); store.set(st => setSettings(st, { logo })); toast('تم حفظ اللوغو'); }
+        catch { toast('تعذّر قراءة الصورة', true); }
+      }));
+      main.querySelector('[data-logo-del]')?.addEventListener('click', () => { store.set(st => setSettings(st, { logo: '' })); toast('تم حذف اللوغو'); });
+      main.querySelector('[data-preview-logo]')?.addEventListener('click', () => previewSample());
     },
   };
 }

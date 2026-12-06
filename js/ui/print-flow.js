@@ -1,10 +1,11 @@
 import { h, raw, sheet, store, toast, icons } from '../app.js';
 import * as printer from '../printer.js';
-import { drawInvoice, drawPayment } from '../receipt.js';
+import { drawInvoice, drawPayment, loadLogo } from '../receipt.js';
 
 // Print an invoice (two copies: SYP then USD) or a payment receipt; fall back to sharing images.
 export async function printOrShare({ invoice, payment, previewOnly = false }) {
   const st = store.get();
+  if (st.settings.logo) await loadLogo(st.settings);
   const canvases = invoice ? [drawInvoice(invoice, st, 'SYP'), drawInvoice(invoice, st, 'USD')] : [drawPayment(payment, st)];
   const base = invoice ? `invoice-${invoice.no}` : 'payment';
   if (!previewOnly && printer.isSupported()) {

@@ -29,6 +29,10 @@ await page.fill('[data-k=address]', 'دمشق - المزة'); await page.dispatc
 await page.fill('[data-k=phone]', '0944 123 456'); await page.dispatchEvent('[data-k=phone]', 'change');
 await page.fill('[data-k=rate]', '110'); await page.dispatchEvent('[data-k=rate]', 'change');
 await page.fill('[data-k=nextInvoiceNo]', '250'); await page.dispatchEvent('[data-k=nextInvoiceNo]', 'change');
+await page.fill('[data-k=commercialReg]', '12345'); await page.dispatchEvent('[data-k=commercialReg]', 'change');
+await page.fill('[data-k=industrialReg]', '67890'); await page.dispatchEvent('[data-k=industrialReg]', 'change');
+await page.setInputFiles('[data-logo]', new globalThis.URL('../icon-512.png', import.meta.url).pathname);
+await page.waitForSelector('[data-logo-del]');
 await wait(300);
 await shot('02-settings');
 
@@ -80,6 +84,7 @@ await shot('07-receipt-sheet');
 // save receipt images
 const imgs = await page.$$eval('.receipt-preview canvas', cs => cs.map(c => c.toDataURL()));
 assert.equal(imgs.length, 2, 'two receipts (SYP + USD)');
+assert.ok((await page.evaluate(async () => (await import('/js/app.js')).store.get().settings.logo)).startsWith('data:image/png'));
 const fs = await import('fs');
 imgs.forEach((d, i) => fs.writeFileSync(SHOTS + `receipt-${i ? 'usd' : 'syp'}.png`, Buffer.from(d.split(',')[1], 'base64')));
 await page.click('.sheet.show [data-x=cancel]'); await wait(400);
