@@ -75,7 +75,9 @@ export function sheet({ title, html, done, doneLabel = 'تم', cancelLabel = 'إ
   let busy = false;
   if (d) d.onclick = async () => {
     if (busy) return; busy = true; d.disabled = true;
-    try { if ((await done(api)) !== false) { api.close(); return; } } finally { busy = false; d.disabled = false; }
+    try { if ((await done(api)) !== false) { api.close(); return; } }
+    catch (e) { console.error(e); toast('خطأ: ' + (e?.message || e), true); }
+    finally { busy = false; d.disabled = false; }
   };
   mount?.(api);
   return api;
@@ -153,6 +155,10 @@ export function render() {
 function onScroll() {
   document.getElementById('topbar').classList.toggle('scrolled', window.scrollY > 30);
 }
+
+// show unexpected errors on screen so problems on the phone can be reported
+window.addEventListener('error', e => toast('خطأ: ' + (e.message || 'غير معروف'), true));
+window.addEventListener('unhandledrejection', e => toast('خطأ: ' + (e.reason?.message || e.reason || 'غير معروف'), true));
 
 async function start() {
   state = await db.load();
