@@ -43,7 +43,7 @@ test('statement rows with running balance', () => {
   assert.deepEqual(rows.map(r => r.kind), ['opening', 'invoice', 'payment']);
   assert.equal(rows[1].debit, 19.95);
   assert.equal(rows[1].credit, 15);
-  assert.equal(rows[2].credit, 5);
+  assert.equal(rows[2].creditSYP, 550); // shown in the currency paid
   assert.equal(rows.at(-1).balance, 9.95);
 });
 test('debtors sorted desc, positive only', () => {
@@ -74,4 +74,48 @@ test('voided payment no longer counts', () => {
   assert.equal(balanceUSD(s2, 'c1'), 14.95);
   assert.equal(s2.payments[0].voided, true);
   assert.equal(daySales(s2, '2026-12-06').paymentsSYP, 0);
+});
+
+// --- two-currency debt (old SYP debts stay in SYP) ---
+import { balances } from '../js/core/ledger.js';
+function two(openingUSD, openingSYP) {
+  const s = base();
+  s.customers = [{ id: 'k', name: 'ك', openingUSD, openingSYP, special: {}, discountPct: 0 }];
+  return s;
+}
+const pay = (s, usd, syp, rate = 100, date = '2026-12-06T12:00:00') => addPayment(s, { date, customerId: 'k', usd, syp, rate });
+test('opening SYP debt stays in SYP and ignores rate changes', () => {
+  const s = two(0, 150000);
+  assert.deepEqual(balances(s, 'k'), { usd: 0, syp: 150000 });
+  assert.deepEqual(balances({ ...s, settings: { ...s.settings, rate: 999 } }, 'k'), { usd: 0, syp: 150000 });
+});
+test('SYP payment reduces SYP debt first', () => {
+  assert.deepEqual(balances(pay(two(10, 1000), 0, 1000), 'k'), { usd: 10, syp: 0 });
+});
+test('SYP payment beyond SYP debt converts to USD at the payment rate', () => {
+  assert.deepEqual(balances(pay(two(10, 1000), 0, 1500), 'k'), { usd: 5, syp: 0 });
+});
+test('USD payment reduces USD debt first, excess goes to SYP debt', () => {
+  assert.deepEqual(balances(pay(two(10, 1000), 12, 0), 'k'), { usd: 0, syp: 800 });
+});
+test('overpaying everything leaves a USD credit', () => {
+  assert.deepEqual(balances(pay(two(10, 1000), 25, 0), 'k'), { usd: -5, syp: 0 });
+});
+test('new invoice debt goes to USD, SYP debt untouched', () => {
+  let s = two(0, 1000);
+  s = addInvoice(s, draft({ customerId: 'k' })).state; // total 19.95, paid 15
+  assert.deepEqual(balances(s, 'k'), { usd: 4.95, syp: 1000 });
+});
+test('statement carries the SYP balance', () => {
+  const rows = statement(pay(two(10, 1000), 0, 400), 'k');
+  assert.equal(rows[0].debitSYP, 1000);
+  assert.equal(rows.at(-1).creditSYP, 400);
+  assert.equal(rows.at(-1).balanceSYP, 600);
+  assert.equal(rows.at(-1).balance, 10);
+});
+test('debtors include SYP-only debtors, sorted by USD value', () => {
+  let s = two(0, 5000); // $50 at rate 100
+  s.settings.rate = 100;
+  s.customers.push({ id: 'm', name: 'م', openingUSD: 20, openingSYP: 0, special: {}, discountPct: 0 });
+  assert.deepEqual(debtors(s).map(d => [d.customer.id, d.usd, d.syp]), [['k', 0, 5000], ['m', 20, 0]]);
 });

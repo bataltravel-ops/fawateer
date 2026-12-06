@@ -1,9 +1,9 @@
 import { h, raw, route, store, toast, sheet, num, icons, go, nowISO, render } from '../app.js';
 import { addInvoice } from '../core/state.js';
 import { priceFor, totalsUSD, totalsSYP, validateInvoice, finalizePayment } from '../core/invoice.js';
-import { balanceUSD } from '../core/ledger.js';
+import { balances } from '../core/ledger.js';
 import { fmtUSD, fmtSYP, toSYP, usd2 } from '../core/money.js';
-import { balBadge, editCustomer } from './customers.js';
+import { balBadge, editCustomer, debtText } from './customers.js';
 import { printOrShare } from './print-flow.js';
 
 const KEY = 'invoiceDraft';
@@ -61,7 +61,7 @@ function invoiceView() {
       <div class="group"><button class="row" data-cust>
         <span class="ico" style="background:${custLabel ? '#34C759' : '#8E8E93'}">${raw(icons.people)}</span>
         <span class="grow"><span class="title" style="${custLabel ? '' : 'color:var(--blue)'}">${custLabel || 'اختر العميل'}</span>
-        ${cust ? h`<span class="sub">${cust.discountPct ? `خصم ${cust.discountPct}% · ` : ''}الدَّين: ${fmtUSD(balanceUSD(st, cust.id))}</span>` : ''}</span><span class="chev"></span></button></div>
+        ${cust ? h`<span class="sub">${cust.discountPct ? `خصم ${cust.discountPct}% · ` : ''}الدَّين: ${debtText(balances(st, cust.id))}</span>` : ''}</span><span class="chev"></span></button></div>
       ${prods.length ? h`
         <p class="section-h">المواد</p>
         ${prods.length > 6 ? h`<div class="search">${raw(icons.search)}<input type="search" placeholder="بحث عن مادة" value="${filter}" data-filter></div>` : ''}
@@ -129,7 +129,7 @@ function refresh(main) {
 
 function pickCustomer() {
   const st = store.get();
-  const list = st.customers.map(c => ({ c, b: balanceUSD(st, c.id) })).sort((a, b) => a.c.name.localeCompare(b.c.name, 'ar'));
+  const list = st.customers.map(c => ({ c, b: balances(st, c.id) })).sort((a, b) => a.c.name.localeCompare(b.c.name, 'ar'));
   const api = sheet({
     title: 'اختر العميل',
     html: h`<div class="search">${raw(icons.search)}<input type="search" placeholder="بحث" data-q></div>

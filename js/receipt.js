@@ -66,7 +66,15 @@ function header(p, st) {
   p.dash();
 }
 
-const runningBalance = (st, customerId, refId) => statement(st, customerId).find(r => r.ref?.id === refId)?.balance;
+const runningBalance = (st, customerId, refId) => {
+  const r = statement(st, customerId).find(x => x.ref?.id === refId);
+  return r ? { usd: r.balance, syp: r.balanceSYP } : { usd: 0, syp: 0 };
+};
+// customer's balance after this document: USD line, plus SYP line when there is an SYP debt
+function balanceLines(p, bal, title) {
+  p.pair(title, fmtUSD(bal.usd), 21, true);
+  if (bal.syp > 0.5) p.pair('', Math.round(bal.syp).toLocaleString('en-US'), 21, true, 'ل.س');
+}
 
 export function drawInvoice(inv, st, currency) {
   const p = pen();
@@ -102,10 +110,10 @@ export function drawInvoice(inv, st, currency) {
   const left = isSYP ? T.left : Math.max(0, usd2(U.total - U.paid));
   p.pair('الباقي', money(left), 21, true, cur);
   if (cust && !inv.voided) {
-    const bal = runningBalance(st, cust.id, inv.id) ?? 0;
+    const bal = runningBalance(st, cust.id, inv.id);
     p.dash();
-    p.pair('الرصيد الكلي على العميل', fmtUSD(bal), 21, true);
-    if (isSYP) p.pair('ما يعادل', Math.round(toSYP(bal, inv.rate, step)).toLocaleString('en-US'), 19, false, 'ل.س');
+    balanceLines(p, bal, 'الرصيد الكلي على العميل');
+    if (isSYP && bal.syp <= 0.5 && bal.usd > 0.005) p.pair('ما يعادل', Math.round(toSYP(bal.usd, inv.rate, step)).toLocaleString('en-US'), 19, false, 'ل.س');
   }
   if (isSYP) { p.dash(); p.pair('سعر الصرف', `$1 = ${inv.rate.toLocaleString('en-US')}`, 19, false, 'ل.س'); }
   p.nl(8); p.center('شكراً لتعاملكم', 21, true); p.nl(30);
@@ -123,12 +131,10 @@ export function drawPayment(pay, st) {
   if (pay.usd) p.pair('المبلغ بالدولار', fmtUSD(pay.usd), 22, true);
   if (pay.syp) p.pair('المبلغ بالليرة', Math.round(pay.syp).toLocaleString('en-US'), 22, true, 'ل.س');
   if (pay.syp) p.pair('سعر الصرف', `$1 = ${pay.rate.toLocaleString('en-US')}`, 18, false, 'ل.س');
-  p.pair('المجموع بالدولار', fmtUSD(usd2(pay.usd + pay.syp / pay.rate)), 22, true);
   if (pay.note) { p.right(pay.note, 19); p.nl(28); }
   p.dash();
-  const bal = runningBalance(st, pay.customerId, pay.id) ?? 0;
-  p.pair('الرصيد المتبقي', fmtUSD(bal), 23, true);
-  p.pair('ما يعادل', Math.round(toSYP(bal, pay.rate, st.settings.rounding || 1)).toLocaleString('en-US'), 19, false, 'ل.س');
+  const bal = runningBalance(st, pay.customerId, pay.id);
+  balanceLines(p, bal, 'الرصيد المتبقي');
   p.nl(8); p.center('شكراً لكم', 21, true); p.nl(30);
   return p.finish();
 }

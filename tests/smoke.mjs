@@ -152,6 +152,31 @@ await sheetDone(); await wait(400);
 await page.goto(APP + '#/reports'); await wait(300);
 await shot('15-reports-after-count');
 
+// customer with old debts in both currencies; SYP payment goes to the SYP debt first
+await page.goto(APP + '#/customers');
+await page.click('[data-add]');
+await page.fill('.sheet.show [data-f=name]', 'بقالة الخير');
+await page.fill('.sheet.show [data-f=openingUSD]', '20');
+await page.fill('.sheet.show [data-f=openingSYP]', '150000');
+await sheetDone(); await wait(400);
+let st5 = await page.evaluate(async () => (await import('/js/app.js')).store.get());
+const khair = st5.customers.find(c => c.name === 'بقالة الخير');
+await page.goto(APP + '#/customer/' + khair.id); await wait(300);
+await page.click('[data-pay]'); await wait(300);
+await page.fill('.sheet.show [data-syp]', '50000');
+assert.match(await page.locator('.sheet.show [data-left]').textContent(), /100,000/);
+await sheetDone(); await wait(1000);
+const payImg = await page.$$eval('.receipt-preview canvas', cs => cs.map(c => c.toDataURL()));
+fs.writeFileSync(SHOTS + 'receipt-payment.png', Buffer.from(payImg[0].split(',')[1], 'base64'));
+await page.click('.sheet.show [data-x=cancel]').catch(() => {}); await wait(400);
+st5 = await page.evaluate(async () => (await import('/js/app.js')).store.get());
+const { balances } = await import('../js/core/ledger.js');
+assert.deepEqual(balances(st5, khair.id), { usd: 20, syp: 100000 });
+await shot('16-customer-two-currency');
+await page.goto(APP + '#/customers'); await wait(300);
+await page.click('[data-seg=debt]'); await wait(300);
+await shot('17-debtors');
+
 // dark mode
 await page.emulateMedia({ colorScheme: 'dark' });
 await page.goto(APP + '#/invoice'); await wait(300);

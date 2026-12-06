@@ -1,28 +1,33 @@
 import { h, raw, route, store, toast, sheet, num, icons, go, fmtDate, nowISO, render } from '../app.js';
 import { upsert, addPayment, voidPayment } from '../core/state.js';
 import { fmtUSD, fmtSYP, usd2, toSYP } from '../core/money.js';
-import { balanceUSD, statement, debtors } from '../core/ledger.js';
+import { balances, statement, debtors, owes } from '../core/ledger.js';
 import { printOrShare } from './print-flow.js';
 
-export const balBadge = b => b > 0.005 ? h`<span class="badge debt num">${fmtUSD(b)}</span>`
-  : b < -0.005 ? h`<span class="badge credit num">${fmtUSD(-b)} له</span>` : h`<span class="badge zero">لا دَين</span>`;
+// b = {usd, syp}
+export const balBadge = b => owes(b)
+  ? h`<span style="text-align:end">${b.usd > 0.005 ? h`<span class="badge debt num" style="display:block">${fmtUSD(b.usd)}</span>` : ''}${b.syp > 0.5 ? h`<span class="badge debt num" style="display:block">${fmtSYP(b.syp)}</span>` : ''}</span>`
+  : b.usd < -0.005 ? h`<span class="badge credit num">${fmtUSD(-b.usd)} له</span>` : h`<span class="badge zero">لا دَين</span>`;
+// both debts as text, e.g. "$12.00 + 150,000 ل.س"
+export const debtText = b => [b.usd > 0.005 ? fmtUSD(b.usd) : '', b.syp > 0.5 ? fmtSYP(b.syp) : ''].filter(Boolean).join(' + ') || (b.usd < -0.005 ? `${fmtUSD(-b.usd)} لصالحه` : 'لا دَين');
 
 let seg = 'all', q = '';
 
 function customers() {
   const s = store.get();
-  const list = seg === 'debt' ? debtors(s) : s.customers.map(c => ({ customer: c, balance: balanceUSD(s, c.id) }))
+  const list = seg === 'debt' ? debtors(s) : s.customers.map(c => ({ customer: c, ...balances(s, c.id) }))
     .sort((a, b) => a.customer.name.localeCompare(b.customer.name, 'ar'));
   const shown = list.filter(x => !q || x.customer.name.includes(q) || (x.customer.area || '').includes(q) || (x.customer.phone || '').includes(q));
-  const totalDebt = usd2(debtors(s).reduce((a, d) => a + d.balance, 0));
+  const totalDebt = usd2(debtors(s).reduce((a, d) => a + Math.max(0, d.usd), 0));
+  const totalSYP = debtors(s).reduce((a, d) => a + d.syp, 0);
   return {
     title: 'العملاء',
     topAction: h`<button class="top-action" data-add>إضافة</button>`,
     html: h`<div class="search">${raw(icons.search)}<input type="search" placeholder="بحث بالاسم أو المنطقة" value="${q}" data-q></div>
       <div class="segmented"><button class="${seg === 'all' ? 'on' : ''}" data-seg="all">الكل</button><button class="${seg === 'debt' ? 'on' : ''}" data-seg="debt">المدينون</button></div>
-      ${seg === 'debt' ? h`<div class="hero"><div class="amt" style="color:var(--red)">${fmtUSD(totalDebt)}</div><div class="cap">مجموع الديون على ${debtors(s).length} عميل</div></div>` : ''}
-      ${shown.length ? h`<div class="group">${shown.map(({ customer: c, balance }) => h`
-        <a class="row" href="#/customer/${c.id}"><span class="grow"><span class="title">${c.name}</span>${c.area || c.discountPct ? h`<span class="sub">${[c.area, c.discountPct ? `خصم ${c.discountPct}%` : ''].filter(Boolean).join(' · ')}</span>` : ''}</span>${balBadge(balance)}<span class="chev"></span></a>`)}</div>`
+      ${seg === 'debt' ? h`<div class="hero"><div class="amt" style="color:var(--red)">${fmtUSD(totalDebt)}</div>${totalSYP ? h`<div class="amt" style="color:var(--red);font-size:28px">${fmtSYP(totalSYP)}</div>` : ''}<div class="cap">مجموع الديون على ${debtors(s).length} عميل</div></div>` : ''}
+      ${shown.length ? h`<div class="group">${shown.map(({ customer: c, usd, syp }) => h`
+        <a class="row" href="#/customer/${c.id}"><span class="grow"><span class="title">${c.name}</span>${c.area || c.discountPct ? h`<span class="sub">${[c.area, c.discountPct ? `خصم ${c.discountPct}%` : ''].filter(Boolean).join(' · ')}</span>` : ''}</span>${balBadge({ usd, syp })}<span class="chev"></span></a>`)}</div>`
         : h`<div class="empty"><div class="big">${s.customers.length ? 'لا نتائج' : 'لا يوجد عملاء بعد'}</div>${s.customers.length ? '' : 'أضف عملاءك لتتابع ديونهم وفواتيرهم.'}</div>`}`,
     mount(main, top) {
       top.querySelector('[data-add]').onclick = () => editCustomer();
@@ -36,7 +41,7 @@ function customers() {
 export function editCustomer(c = null, onSaved) {
   const isNew = !c;
   const s = store.get();
-  c = c || { name: '', phone: '', area: '', discountPct: 0, openingUSD: 0, special: {} };
+  c = c || { name: '', phone: '', area: '', discountPct: 0, openingUSD: 0, openingSYP: 0, special: {} };
   const prods = s.products.filter(p => p.active !== false);
   sheet({
     title: isNew ? 'عميل جديد' : 'تعديل العميل', doneLabel: 'حفظ',
@@ -47,9 +52,10 @@ export function editCustomer(c = null, onSaved) {
       </div>
       <p class="section-h">الحساب</p><div class="group">
         <div class="field"><label>نسبة الخصم</label><input data-f="discountPct" class="ltr" inputmode="decimal" value="${c.discountPct || ''}" placeholder="0"><span class="suffix">%</span></div>
-        <div class="field"><label>دَين سابق</label><input data-f="openingUSD" class="ltr" inputmode="decimal" value="${c.openingUSD || ''}" placeholder="0.00"><span class="suffix">$</span></div>
+        <div class="field"><label>دَين سابق بالدولار</label><input data-f="openingUSD" class="ltr" inputmode="decimal" value="${c.openingUSD || ''}" placeholder="0.00"><span class="suffix">$</span></div>
+        <div class="field"><label>دَين سابق بالليرة</label><input data-f="openingSYP" class="ltr" inputmode="decimal" value="${c.openingSYP || ''}" placeholder="0"><span class="suffix">ل.س</span></div>
       </div>
-      <p class="section-f">الدَّين السابق: ما عليه في دفترك القديم قبل استخدام التطبيق.</p>
+      <p class="section-f">الدَّين السابق: ما عليه في دفترك القديم. دَين الليرة يبقى بالليرة ولا يتأثر بسعر الصرف.</p>
       ${prods.length ? h`<p class="section-h">أسعار خاصة لهذا العميل</p><div class="group">${prods.map(p => h`
         <div class="field"><label style="width:auto;flex:1">${p.name} <span class="sub" style="display:inline;color:var(--text2)">(${fmtUSD(p.priceUSD)})</span></label>
         <input data-sp="${p.id}" class="ltr" style="flex:none;width:90px" inputmode="decimal" value="${c.special?.[p.id] || ''}" placeholder="—"><span class="suffix">$</span></div>`)}</div>
@@ -61,7 +67,7 @@ export function editCustomer(c = null, onSaved) {
       if (!name) { toast('اكتب اسم العميل', true); return false; }
       const special = {};
       a.el.querySelectorAll('[data-sp]').forEach(i => { const v = num(i.value); if (v > 0) special[i.dataset.sp] = v; });
-      const item = { ...c, name, phone: g('phone'), area: g('area'), discountPct: Math.min(100, Math.max(0, num(g('discountPct')))), openingUSD: usd2(num(g('openingUSD'))), special };
+      const item = { ...c, name, phone: g('phone'), area: g('area'), discountPct: Math.min(100, Math.max(0, num(g('discountPct')))), openingUSD: usd2(num(g('openingUSD'))), openingSYP: Math.round(num(g('openingSYP'))), special };
       let saved;
       store.set(st => { const ns = upsert(st, 'customers', item); saved = ns.customers.find(x => x.name === name && (x.id === c.id || !c.id)) || ns.customers.at(-1); return ns; });
       toast(isNew ? 'تمت إضافة العميل' : 'تم الحفظ');
@@ -74,10 +80,10 @@ export function paymentSheet(customer) {
   const s = store.get();
   const rate = s.settings.rate;
   if (!rate) { toast('أدخل سعر الصرف أولاً', true); return; }
-  const bal = balanceUSD(s, customer.id);
+  const bal = balances(s, customer.id);
   sheet({
     title: 'تسجيل دفعة', doneLabel: 'حفظ',
-    html: h`<div class="hero"><div class="cap">الدَّين الحالي على ${customer.name}</div><div class="amt">${fmtUSD(bal)}</div><div class="cap num">${fmtSYP(toSYP(bal, rate, s.settings.rounding))}</div></div>
+    html: h`<div class="hero"><div class="cap">الدَّين الحالي على ${customer.name}</div><div class="amt" style="font-size:30px">${debtText(bal)}</div></div>
       <div class="group">
         <div class="field"><label>دولار</label><input data-usd class="ltr" inputmode="decimal" placeholder="0.00"><span class="suffix">$</span></div>
         <div class="field"><label>ليرة سورية</label><input data-syp class="ltr" inputmode="decimal" placeholder="0"><span class="suffix">ل.س</span></div>
@@ -87,9 +93,9 @@ export function paymentSheet(customer) {
       <div class="group" style="margin-top:20px"><label class="row"><span class="grow">طباعة إيصال</span><input type="checkbox" data-print checked style="width:22px;height:22px"></label></div>`,
     mount(a) {
       const upd = () => {
-        const paid = num(a.el.querySelector('[data-usd]').value) + num(a.el.querySelector('[data-syp]').value) / rate;
-        const left = usd2(bal - paid);
-        a.el.querySelector('[data-left]').textContent = paid ? `الدَّين بعد الدفعة: ${fmtUSD(left)}` : '';
+        const usd = num(a.el.querySelector('[data-usd]').value), syp = num(a.el.querySelector('[data-syp]').value);
+        const after = balances(addPayment(store.get(), { date: '9999', customerId: customer.id, usd, syp, rate }), customer.id);
+        a.el.querySelector('[data-left]').textContent = usd || syp ? `الدَّين بعد الدفعة: ${debtText(after)}` : '';
       };
       a.el.querySelectorAll('input').forEach(i => i.addEventListener('input', upd));
       setTimeout(() => a.el.querySelector('[data-usd]').focus(), 350);
@@ -125,15 +131,14 @@ function customer(id) {
   const c = s.customers.find(x => x.id === id);
   if (!c) return { title: 'غير موجود', back: 'customers', tab: 'customers', html: '' };
   const rows = statement(s, id).reverse();
-  const bal = balanceUSD(s, id);
-  const r = s.settings.rate;
+  const bal = balances(s, id);
   const label = row => row.kind === 'opening' ? 'دَين سابق' : row.kind === 'invoice' ? `فاتورة #${row.ref.no}` : 'دفعة' + (row.ref.note ? ` · ${row.ref.note}` : '');
   return {
     title: c.name, back: 'customers', backLabel: 'العملاء', tab: 'customers',
     topAction: h`<button class="top-action" data-edit>تعديل</button>`,
-    html: h`<div class="hero"><div class="cap">${bal > 0.005 ? 'الدَّين الحالي' : bal < -0.005 ? 'رصيد لصالح العميل' : 'الحساب'}</div>
-        <div class="amt" style="color:${bal > 0.005 ? 'var(--red)' : bal < -0.005 ? 'var(--green)' : 'inherit'}">${fmtUSD(Math.abs(bal))}</div>
-        ${r ? h`<div class="cap num">${fmtSYP(toSYP(Math.abs(bal), r, s.settings.rounding))}</div>` : ''}
+    html: h`<div class="hero"><div class="cap">${owes(bal) ? 'الدَّين الحالي' : bal.usd < -0.005 ? 'رصيد لصالح العميل' : 'الحساب'}</div>
+        ${owes(bal) ? h`${bal.usd > 0.005 ? h`<div class="amt" style="color:var(--red)">${fmtUSD(bal.usd)}</div>` : ''}${bal.syp > 0.5 ? h`<div class="amt" style="color:var(--red);font-size:${bal.usd > 0.005 ? 28 : 40}px">${fmtSYP(bal.syp)}</div>` : ''}`
+          : h`<div class="amt" style="color:${bal.usd < -0.005 ? 'var(--green)' : 'inherit'}">${fmtUSD(Math.abs(bal.usd))}</div>`}
         ${[c.phone, c.area, c.discountPct ? `خصم ${c.discountPct}%` : ''].filter(Boolean).length ? h`<div class="cap" style="margin-top:6px">${[c.phone, c.area, c.discountPct ? `خصم ${c.discountPct}%` : ''].filter(Boolean).join(' · ')}</div>` : ''}
       </div>
       <div class="btn-row"><button class="btn" data-new>فاتورة جديدة</button><button class="btn secondary" data-pay>تسجيل دفعة</button></div>
@@ -143,8 +148,10 @@ function customer(id) {
           <span class="grow"><span class="title">${label(row)}</span><span class="sub">${fmtDate(row.date) || '—'}</span></span>
           <span style="text-align:end">
             ${row.debit ? h`<span class="badge debt num" style="display:block">+${fmtUSD(row.debit)}</span>` : ''}
+            ${row.debitSYP ? h`<span class="badge debt num" style="display:block">+${fmtSYP(row.debitSYP)}</span>` : ''}
             ${row.credit ? h`<span class="badge credit num" style="display:block">−${fmtUSD(row.credit)}</span>` : ''}
-            <span class="sub">الرصيد <span class="num">${fmtUSD(row.balance)}</span></span></span>
+            ${row.creditSYP ? h`<span class="badge credit num" style="display:block">−${fmtSYP(row.creditSYP)}</span>` : ''}
+            <span class="sub">الرصيد <span class="num">${debtText({ usd: row.balance, syp: row.balanceSYP })}</span></span></span>
         </${row.kind === 'invoice' ? 'a' : row.kind === 'payment' ? 'button' : 'div'}>`)}</div>` : h`<div class="empty">لا توجد حركات بعد</div>`}`,
     mount(main, top) {
       top.querySelector('[data-edit]').onclick = () => editCustomer(c);
