@@ -1,3 +1,6 @@
+// u = last-change time, used to merge changes from two phones (newest wins)
+const now = () => Date.now();
+
 export function uid() {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 }
@@ -11,9 +14,9 @@ export function emptyState() {
 }
 
 export function addInvoice(state, draft) {
-  const invoice = { returns: [], paidUSD: 0, paidSYP: 0, ...draft, id: uid(), no: state.settings.nextInvoiceNo, voided: false, voidReason: '' };
+  const invoice = { returns: [], paidUSD: 0, paidSYP: 0, ...draft, id: uid(), no: state.settings.nextInvoiceNo, voided: false, voidReason: '', u: now() };
   return {
-    state: { ...state, invoices: [...state.invoices, invoice], settings: { ...state.settings, nextInvoiceNo: state.settings.nextInvoiceNo + 1 } },
+    state: { ...state, invoices: [...state.invoices, invoice], settings: { ...state.settings, nextInvoiceNo: state.settings.nextInvoiceNo + 1, u: now() } },
     invoice,
   };
 }
@@ -21,7 +24,7 @@ export function addInvoice(state, draft) {
 // keepPayment: money already paid on the invoice stays on the customer's account as a separate payment
 export function voidInvoice(state, id, reason, { keepPayment = false } = {}) {
   const inv = state.invoices.find(i => i.id === id);
-  let next = { ...state, invoices: state.invoices.map(i => i.id === id ? { ...i, voided: true, voidReason: reason || '' } : i) };
+  let next = { ...state, invoices: state.invoices.map(i => i.id === id ? { ...i, voided: true, voidReason: reason || '', u: now() } : i) };
   const usd = Math.round(((inv.paidUSD || 0) + (inv.paidAdjUSD || 0)) * 100) / 100, syp = inv.paidSYP || 0;
   if (keepPayment && inv.customerId && (usd || syp)) {
     next = addPayment(next, { date: inv.date, customerId: inv.customerId, usd, syp, rate: inv.rate, note: `من الفاتورة الملغاة #${inv.no}`, fromInvoice: inv.id });
@@ -30,24 +33,24 @@ export function voidInvoice(state, id, reason, { keepPayment = false } = {}) {
 }
 
 export function voidPayment(state, id, reason) {
-  return { ...state, payments: state.payments.map(p => p.id === id ? { ...p, voided: true, voidReason: reason || '' } : p) };
+  return { ...state, payments: state.payments.map(p => p.id === id ? { ...p, voided: true, voidReason: reason || '', u: now() } : p) };
 }
 
 export function addPayment(state, p) {
-  return { ...state, payments: [...state.payments, { usd: 0, syp: 0, note: '', ...p, id: p.id || uid() }] };
+  return { ...state, payments: [...state.payments, { usd: 0, syp: 0, note: '', ...p, id: p.id || uid(), u: now() }] };
 }
 
 export function addMoves(state, moves) {
-  return { ...state, moves: [...state.moves, ...moves.map(m => ({ ...m, id: m.id || uid() }))] };
+  return { ...state, moves: [...state.moves, ...moves.map(m => ({ ...m, id: m.id || uid(), u: now() }))] };
 }
 
 export function upsert(state, coll, item) {
   const list = state[coll];
   const exists = list.some(x => x.id === item.id);
-  const next = exists ? list.map(x => x.id === item.id ? item : x) : [...list, { ...item, id: item.id || uid() }];
+  const next = exists ? list.map(x => x.id === item.id ? { ...item, u: now() } : x) : [...list, { ...item, id: item.id || uid(), u: now() }];
   return { ...state, [coll]: next };
 }
 
 export function setSettings(state, patch) {
-  return { ...state, settings: { ...state.settings, ...patch } };
+  return { ...state, settings: { ...state.settings, ...patch, u: now() } };
 }

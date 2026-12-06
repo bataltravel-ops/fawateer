@@ -1,6 +1,8 @@
 import * as db from './db.js';
 import { icons } from './icons.js';
 import { setSettings } from './core/state.js';
+import { mergeState } from './core/merge.js';
+import * as sync from './sync.js';
 
 // ---------- HTML helper ----------
 class Raw { constructor(s) { this.s = s; } toString() { return this.s; } }
@@ -33,11 +35,13 @@ let state = null;
 export const store = {
   get: () => state,
   set(fn, { render: r = true } = {}) {
+    const prev = state;
     state = fn(state);
     db.save(state);
+    if (state !== prev) sync.changed();
     if (r) render();
   },
-  replace(s) { state = s; db.save(state); render(); },
+  replace(s) { state = s; db.save(state); sync.changed(); render(); },
 };
 
 // ---------- toast ----------
@@ -106,6 +110,25 @@ const TABS = [
   ['reports', 'التقارير', 'chart'], ['more', 'المزيد', 'more'],
 ];
 
+function syncChip() {
+  const st = sync.getStatus();
+  if (!st.on) return '';
+  const map = { ok: ['var(--green)', '✓'], busy: ['var(--blue)', '⟳'], pending: ['var(--blue)', '⟳'], error: ['var(--red)', '!'], offline: ['var(--text2)', '—'] };
+  const [color, mark] = map[st.state] || map.pending;
+  return h`<button class="sync-chip ${st.state}" data-sync style="color:${color}" aria-label="المزامنة">${raw(icons.cloudSync)}<b>${mark}</b></button>`;
+}
+
+// refresh only the sync icon, so typing on the page is never interrupted
+function updateSyncChip() {
+  const top = document.getElementById('topbar');
+  const old = top.querySelector('[data-sync]');
+  const html = String(syncChip());
+  if (old) old.outerHTML = html || '<span hidden></span>';
+  else if (html) top.querySelector('[data-rate]')?.insertAdjacentHTML('beforebegin', html);
+  top.querySelector('[data-sync]')?.addEventListener('click', () => go('sync'));
+  if (location.hash === '#/sync') document.querySelector('[data-sync-status]') && render();
+}
+
 function rateChip() {
   const r = state.settings.rate;
   return h`<button class="rate-chip ${r ? '' : 'warn'}" data-rate>${r ? raw(`$1 = <span class="num">${r.toLocaleString('en-US')}</span> ل.س`) : 'أدخل سعر الصرف'}</button>`;
@@ -135,7 +158,7 @@ export function render() {
   const tab = v.tab || name;
   const top = document.getElementById('topbar');
   top.innerHTML = out(h`${v.back ? h`<button class="back" data-back>${raw(icons.back)}${v.backLabel || 'رجوع'}</button>` : ''}
-    <span class="small-title">${v.title}</span>${v.topAction || ''}${v.hideRate ? '' : rateChip()}`);
+    <span class="small-title">${v.title}</span>${v.topAction || ''}${syncChip()}${v.hideRate ? '' : rateChip()}`);
   const main = document.getElementById('view');
   main.className = v.footer ? 'with-footer' : '';
   // fresh page element each render so view listeners never pile up
@@ -145,6 +168,7 @@ export function render() {
   document.getElementById('tabbar').innerHTML = TABS.map(([r, label, ic]) =>
     `<a href="#/${r}" class="${r === tab ? 'on' : ''}">${icons[ic]}<span>${label}</span></a>`).join('');
   top.querySelector('[data-rate]')?.addEventListener('click', editRate);
+  top.querySelector('[data-sync]')?.addEventListener('click', () => go('sync'));
   top.querySelector('[data-back]')?.addEventListener('click', () => history.length > 1 ? history.back() : go(v.back));
   if (current?.name !== name || current?.key !== params.join('/')) window.scrollTo(0, 0);
   current = { name, key: params.join('/') };
@@ -168,6 +192,23 @@ async function start() {
   window.addEventListener('hashchange', render);
   window.addEventListener('scroll', onScroll, { passive: true });
   render();
+  sync.onStatus(updateSyncChip);
+  sync.start({
+    get: () => state,
+    // merge what came from the other phone into the current state (which may have changed during the sync)
+    merged(before, after) {
+      const next = state === before ? after : mergeState(state, after);
+      if (JSON.stringify(next) === JSON.stringify(state)) return;
+      const localChanged = state !== before;
+      state = next; db.save(state);
+      if (localChanged) sync.changed();
+      // do not disturb typing: re-render later if an input on the page is focused
+      if (document.activeElement?.closest('#view') && document.activeElement.matches('input, select, textarea')) {
+        document.activeElement.addEventListener('blur', () => render(), { once: true });
+      } else render();
+    },
+    warn: msg => toast(msg, true),
+  });
   if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 start();

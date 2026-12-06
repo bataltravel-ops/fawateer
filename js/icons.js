@@ -20,5 +20,6 @@ export const icons = {
   plus: s('<path d="M12 5v14M5 12h14"/>'),
   back: s('<path d="M9 5l7 7-7 7"/>', 'style="width:22px;height:22px"'),
   cash: s('<rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/>'),
+  cloudSync: s('<path d="M7 18a5 5 0 1 1 .9-9.9A6 6 0 0 1 19 10a4 4 0 0 1 0 8z"/>'),
   share: s('<path d="M12 3v13M7 8l5-5 5 5M5 13v7h14v-7"/>'),
 };

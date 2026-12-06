@@ -2,6 +2,8 @@ import { h, raw, route, store, toast, icons, num, go, confirmSheet } from '../ap
 import { setSettings } from '../core/state.js';
 import * as db from '../db.js';
 import * as printer from '../printer.js';
+import * as sync from '../sync.js';
+import { fmtDate } from '../app.js';
 
 const menuRow = (href, color, icon, title, val = '') =>
   h`<a class="row icon" href="#/${href}"><span class="ico" style="background:${color}">${raw(icons[icon])}</span><span class="grow title">${title}</span><span class="val">${val}</span><span class="chev"></span></a>`;
@@ -19,6 +21,7 @@ function more() {
       <div class="group">
         ${menuRow('settings', '#8E8E93', 'gear', 'الإعدادات ومعلومات المتجر')}
         ${menuRow('printer', '#5856D6', 'printer', 'الطابعة')}
+        ${menuRow('sync', '#30B0C7', 'cloudSync', 'المزامنة بين الهاتفين', sync.isOn() ? 'مفعّلة' : '')}
         ${menuRow('backup', '#007AFF', 'cloud', 'النسخة الاحتياطية')}
       </div>
       <p class="section-f" style="text-align:center;padding-top:24px">فواتيري · يعمل بدون إنترنت</p>`,
@@ -138,7 +141,47 @@ function printerView() {
   };
 }
 
+function syncView() {
+  const st = sync.getStatus();
+  const cfg = sync.config();
+  const label = { ok: 'متزامن ✓', busy: 'جارية…', pending: 'بانتظار المزامنة', error: 'خطأ', offline: 'لا يوجد إنترنت', off: 'غير مفعّلة' }[st.state] || '';
+  return {
+    title: 'المزامنة', back: 'more', backLabel: 'المزيد', tab: 'more',
+    html: h`<div class="hero"><div class="cap">بياناتك تُحفظ في مستودع خاص على GitHub، فيراها الهاتفان ويُحدَّث كل منهما تلقائياً.</div></div>
+      ${st.on ? h`<div class="group" data-sync-status>
+          <div class="row"><span class="grow">الحالة</span><span class="val" style="color:${st.state === 'error' ? 'var(--red)' : st.state === 'ok' ? 'var(--green)' : ''}">${label}</span></div>
+          <div class="row"><span class="grow">آخر مزامنة</span><span class="val num">${st.last || '—'}</span></div>
+          <div class="row"><span class="grow">المستودع</span><span class="val ltr">${cfg.repo}</span></div>
+        </div>
+        ${st.error ? h`<p class="section-f" style="color:var(--red)">${st.error}</p>` : ''}
+        <button class="btn" data-now>مزامنة الآن</button>
+        <div class="group" style="margin-top:24px"><button class="row danger" data-off>إيقاف المزامنة على هذا الهاتف</button></div>
+        <p class="section-f">الإيقاف لا يحذف أي بيانات، لا من الهاتف ولا من GitHub.</p>`
+      : h`<p class="section-h">الإعداد (مرة واحدة على كل هاتف)</p>
+        <div class="group">
+          <div class="field"><label>المستودع</label><input data-repo class="ltr" value="${sync.DEFAULT_REPO}" autocapitalize="off" autocorrect="off" spellcheck="false"></div>
+          <div class="field"><label>المفتاح</label><input data-token class="ltr" type="password" placeholder="github_pat_…" autocapitalize="off" autocorrect="off" spellcheck="false"></div>
+        </div>
+        <p class="section-f">ألصق مفتاح GitHub الذي أنشأته لمستودع البيانات. نفس المفتاح يُستعمل على الهاتفين.</p>
+        <button class="btn" data-connect>تفعيل المزامنة</button>`}`,
+    mount(main) {
+      main.querySelector('[data-now]')?.addEventListener('click', () => sync.syncNow());
+      main.querySelector('[data-off]')?.addEventListener('click', async () => {
+        if (await confirmSheet('إيقاف المزامنة', 'سيتوقف هذا الهاتف عن المزامنة. بياناتك تبقى كما هي.', 'إيقاف')) { sync.configure(null); store.set(x => x); }
+      });
+      main.querySelector('[data-connect]')?.addEventListener('click', async e => {
+        const token = main.querySelector('[data-token]').value.trim(), repo = main.querySelector('[data-repo]').value.trim().replace(/^https:\/\/github.com\//, '');
+        if (!token) { toast('ألصق المفتاح أولاً', true); return; }
+        e.target.disabled = true; e.target.textContent = 'جاري التحقق…';
+        try { await sync.verify(token, repo); sync.configure({ token, repo }); toast('تم تفعيل المزامنة ✓'); store.set(x => x); }
+        catch (err) { toast(err.message || 'تعذّر الاتصال', true); e.target.disabled = false; e.target.textContent = 'تفعيل المزامنة'; }
+      });
+    },
+  };
+}
+
 export function register() {
+  route('sync', syncView);
   route('more', more);
   route('settings', settings);
   route('backup', backup);

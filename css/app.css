@@ -168,3 +168,10 @@ input::-webkit-outer-spin-button, input::-webkit-inner-spin-button { -webkit-app
 .tbl.wide { min-width: 640px; }
 .tbl.wide td, .tbl.wide th { white-space: nowrap; padding-inline: 8px; }
 .tbl.wide td:first-child { position: sticky; inset-inline-start: 0; background: var(--cell); }
+
+.sync-chip { margin-inline-start: auto; background: none; border: 0; position: relative; width: 34px; height: 30px; padding: 0; display: grid; place-items: center; }
+.sync-chip svg { width: 26px; height: 26px; }
+.sync-chip b { position: absolute; font-size: 11px; top: 10px; font-weight: 800; }
+.sync-chip.busy b { animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.sync-chip + .rate-chip { margin-inline-start: 0; }
