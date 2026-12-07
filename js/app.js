@@ -5,6 +5,8 @@ import { mergeState } from './core/merge.js';
 import { undoOps, applyUndo } from './core/undo.js';
 import * as sync from './sync.js';
 
+export const VERSION = 10; // keep equal to the number in sw.js CACHE
+
 // ---------- HTML helper ----------
 class Raw { constructor(s) { this.s = s; } toString() { return this.s; } }
 export const raw = s => new Raw(s);
@@ -229,6 +231,16 @@ async function start() {
     },
     warn: msg => toast(msg, true),
   });
-  if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
+  if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+    // when a new version takes over, reload once so the new screens appear right away
+    const hadController = !!navigator.serviceWorker.controller;
+    let reloaded = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadController || reloaded) return; reloaded = true;
+      if (document.querySelector('.sheet.show')) return; // never interrupt an open form
+      location.reload();
+    });
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(() => {});
+  }
 }
 start();

@@ -1,4 +1,4 @@
-import { h, raw, route, store, toast, icons, num, go, confirmSheet, sheet } from '../app.js';
+import { h, raw, route, store, toast, icons, num, go, confirmSheet, sheet, VERSION } from '../app.js';
 import { productLabel } from '../core/brands.js';
 import { setSettings, clearTrialData } from '../core/state.js';
 import * as db from '../db.js';
@@ -54,7 +54,10 @@ function more() {
         ${menuRow('sync', '#30B0C7', 'cloudSync', 'المزامنة بين الهاتفين', sync.isOn() ? 'مفعّلة' : '')}
         ${menuRow('backup', '#007AFF', 'cloud', 'النسخة الاحتياطية')}
       </div>
-      <p class="section-f" style="text-align:center;padding-top:24px">فواتيري · يعمل بدون إنترنت</p>`,
+      <div class="group" style="margin-top:28px"><button class="row danger" data-clear-trial>حذف بيانات التجربة</button></div>
+      <p class="section-f">يحذف الفواتير والدفعات وحركات السيارة، ويُبقي العملاء والمواد.</p>
+      <p class="section-f" style="text-align:center;padding-top:24px">فواتيري · الإصدار ${VERSION} · يعمل بدون إنترنت</p>`,
+    mount(main) { main.querySelector('[data-clear-trial]').onclick = clearTrialSheet; },
   };
 }
 
@@ -139,7 +142,29 @@ function backup() {
       <div class="group"><button class="row danger" data-clear-trial>حذف بيانات التجربة</button></div>
       <p class="section-f">يحذف كل الفواتير والدفعات وحركات السيارة (الحمولة والتالف والمرتجع والهدايا والجرد). يبقى العملاء والمواد والإعدادات كما هي.</p>`,
     async mount(main) {
-      main.querySelector('[data-clear-trial]').onclick = () => {
+      main.querySelector('[data-clear-trial]').onclick = clearTrialSheet;
+      main.querySelector('[data-export]').onclick = async () => {
+        if (await db.exportFile(store.get())) {
+          localStorage.setItem('lastBackup', new Date().toLocaleString('en-GB').slice(0, 17));
+          toast('تم حفظ النسخة الاحتياطية');
+          store.set(x => x);
+        }
+      };
+      main.querySelector('[data-import]').onchange = async e => {
+        const file = e.target.files[0]; if (!file) return;
+        try {
+          const s = await db.importFile(file);
+          if (await confirmSheet('استرجاع البيانات', `سيتم استبدال كل البيانات الحالية بالنسخة (${s.invoices.length} فاتورة، ${s.customers.length} عميل).`, 'استرجاع')) {
+            store.replace(s); toast('تم الاسترجاع');
+          }
+        } catch (err) { toast(err.message || 'ملف غير صالح', true); }
+        e.target.value = '';
+      };
+    },
+  };
+}
+
+function clearTrialSheet() {
         const st = store.get();
         const nos = st.invoices.map(i => i.no);
         const startNo = nos.length ? Math.min(...nos) : st.settings.nextInvoiceNo;
@@ -169,27 +194,7 @@ function backup() {
             setTimeout(() => location.reload(), 800);
           },
         });
-      };
-      main.querySelector('[data-export]').onclick = async () => {
-        if (await db.exportFile(store.get())) {
-          localStorage.setItem('lastBackup', new Date().toLocaleString('en-GB').slice(0, 17));
-          toast('تم حفظ النسخة الاحتياطية');
-          store.set(x => x);
-        }
-      };
-      main.querySelector('[data-import]').onchange = async e => {
-        const file = e.target.files[0]; if (!file) return;
-        try {
-          const s = await db.importFile(file);
-          if (await confirmSheet('استرجاع البيانات', `سيتم استبدال كل البيانات الحالية بالنسخة (${s.invoices.length} فاتورة، ${s.customers.length} عميل).`, 'استرجاع')) {
-            store.replace(s); toast('تم الاسترجاع');
-          }
-        } catch (err) { toast(err.message || 'ملف غير صالح', true); }
-        e.target.value = '';
-      };
-    },
-  };
-}
+      }
 
 function printerView() {
   const ok = printer.isSupported();
