@@ -74,6 +74,7 @@ await sale.nth(1).locator('[data-d="-1"]').click();
 await page.click('[data-toggle-ret]'); await wait(200);
 await page.locator('[data-list=ret] [data-step]').nth(1).locator('[data-d="1"]').click();
 await page.locator('[data-list=ret] [data-retprice]').nth(1).fill('2');
+await page.fill('[data-note]', 'التسليم يوم الخميس\nالدفع نهاية الشهر');
 await shot('05-invoice');
 await page.click('[data-save]'); await wait(400);
 await shot('06-payment');
@@ -98,6 +99,8 @@ assert.deepEqual(st.invoices[0].lines.map(l => l.qty), [10, 3], 'each + tap coun
 assert.deepEqual(st.invoices[0].returns.map(l => l.qty), [1]);
 assert.equal(st.invoices[0].returns[0].priceUSD, 2, 'return price editable');
 assert.equal(st.invoices[0].rounding, 1, 'rounding saved on invoice');
+assert.equal(st.invoices[0].note, 'التسليم يوم الخميس\nالدفع نهاية الشهر', 'invoice note saved');
+assert.match(await page.textContent('#view'), /التسليم يوم الخميس/, 'note shown on invoice view');
 const { totalsUSD } = await import('../js/core/invoice.js');
 const { balanceUSD } = await import('../js/core/ledger.js');
 const t = totalsUSD(st.invoices[0]);
@@ -181,6 +184,51 @@ await shot('16-customer-two-currency');
 await page.goto(APP + '#/customers'); await wait(300);
 await page.click('[data-seg=debt]'); await wait(300);
 await shot('17-debtors');
+
+// undo: a car load can be taken back from the toast
+await page.goto(APP + '#/car'); await wait(300);
+const movesBefore = (await page.evaluate(async () => (await import('/js/app.js')).store.get().moves.length));
+await page.click('[data-act=load]');
+await page.locator('.sheet.show [data-pid]').nth(0).locator('.q').fill('7');
+await sheetDone(); await wait(500);
+await shot('18-undo-toast');
+await page.click('.toast .undo'); await wait(400);
+let st6 = await page.evaluate(async () => (await import('/js/app.js')).store.get());
+assert.equal(st6.moves.length, movesBefore, 'undo removed the load');
+assert.ok(st6.deleted.length >= 1, 'tombstone kept for the other phone');
+// tap a move to void it
+await page.click('[data-act=load]');
+await page.locator('.sheet.show [data-pid]').nth(0).locator('.q').fill('5');
+await sheetDone(); await wait(500);
+await page.locator('[data-move]').first().click(); await wait(300);
+await page.fill('.sheet.show [data-r]', 'كمية خاطئة');
+await sheetDone(); await wait(400);
+st6 = await page.evaluate(async () => (await import('/js/app.js')).store.get());
+assert.equal(st6.moves.at(-1).voided, true, 'move voided');
+assert.equal(await page.locator('[data-move].voided').count(), 1);
+await shot('19-car-voided-move');
+
+// reports: sales card opens the day's invoices; PDF reports
+await page.goto(APP + '#/reports'); await wait(300);
+await page.click('a.card.link'); await wait(300);
+assert.match(page.url(), /#\/dayinv\//);
+assert.equal(await page.locator('#view a.row').count(), 1);
+await shot('20-day-invoices');
+await page.click('#view a.row'); await wait(300);
+assert.match(page.url(), /#\/inv\//);
+await page.goto(APP + '#/reports'); await wait(300);
+for (const [sel, name] of [['[data-pdf-day]', 'report-daily'], ['[data-pdf-bal]', 'report-balances']]) {
+  const [dl] = await Promise.all([page.waitForEvent('download'), page.click(sel)]);
+  const file = SHOTS + name + '.pdf'; await dl.saveAs(file);
+  const head = fs.readFileSync(file).subarray(0, 8).toString('latin1');
+  assert.equal(head, '%PDF-1.4', name);
+}
+const pages = await page.evaluate(async () => {
+  const m = await import('/js/report-pdf.js'); const { store } = await import('/js/app.js');
+  const d = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  return [...m.dailyPages(store.get(), d), ...m.balancesPages(store.get())].map(c => c.toDataURL('image/png'));
+});
+pages.forEach((d, i) => fs.writeFileSync(SHOTS + `report-page-${i + 1}.png`, Buffer.from(d.split(',')[1], 'base64')));
 
 // dark mode
 await page.emulateMedia({ colorScheme: 'dark' });

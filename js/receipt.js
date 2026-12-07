@@ -55,6 +55,7 @@ function pen(s = {}) {
         const cw = x.measureText(cur).width; x.fillText(cur, M + w + 6 + cw, y + size * .15); }
     },
     center(t, size = 22, bold = false) { font(size, bold); x.direction = 'rtl'; x.textAlign = 'center'; x.fillText(t, W / 2, y); },
+    wrapRight(t, size, bold) { font(size, bold); x.direction = 'rtl'; for (const para of String(t).split('\n')) for (const line of wrap(x, para, W - 2 * M)) { api.right(line, size, bold); api.nl(size + 8); } },
     wrapCenter(t, size, bold) { font(size, bold); x.direction = 'rtl'; for (const line of wrap(x, t, W - 2 * M)) { api.center(line, size, bold); api.nl(size + 6); } },
     nl(h) { y += h; },
     pair(label, value, size = 22, bold = false, cur = '') { api.right(label, size, bold); api.amount(value, cur, size, bold); api.nl(size + 8); },
@@ -149,6 +150,7 @@ export function drawInvoice(inv, st, currency) {
     if (isSYP && bal.syp <= 0.5 && bal.usd > 0.005) p.pair('ما يعادل', Math.round(toSYP(bal.usd, inv.rate, step)).toLocaleString('en-US'), 19, false, 'ل.س');
   }
   if (isSYP) { p.dash(); p.pair('سعر الصرف', `$1 = ${inv.rate.toLocaleString('en-US')}`, 19, false, 'ل.س'); }
+  if (inv.note) { p.dash(); p.right('ملاحظات:', 19, true); p.nl(28); p.wrapRight(inv.note, 20); }
   p.nl(8); p.center('شكراً لتعاملكم', 21, true); p.nl(30);
   return p.finish();
 }

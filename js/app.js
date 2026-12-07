@@ -2,6 +2,7 @@ import * as db from './db.js';
 import { icons } from './icons.js';
 import { setSettings } from './core/state.js';
 import { mergeState } from './core/merge.js';
+import { undoOps, applyUndo } from './core/undo.js';
 import * as sync from './sync.js';
 
 // ---------- HTML helper ----------
@@ -34,12 +35,17 @@ export const num = v => { const n = parseFloat(String(v).replace(/[٠-٩]/g, c =
 let state = null;
 export const store = {
   get: () => state,
-  set(fn, { render: r = true } = {}) {
+  // undo: a message to show with a "تراجع" button that reverses exactly this change
+  set(fn, { render: r = true, undo } = {}) {
     const prev = state;
     state = fn(state);
     db.save(state);
     if (state !== prev) sync.changed();
     if (r) render();
+    if (undo && state !== prev) {
+      const ops = undoOps(prev, state);
+      if (ops.length) undoToast(undo, ops);
+    }
   },
   replace(s) { state = s; db.save(state); sync.changed(); render(); },
 };
@@ -53,6 +59,21 @@ export function toast(msg, err = false) {
   requestAnimationFrame(() => el.classList.add('show'));
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => el.classList.remove('show'), 2200);
+}
+
+// a toast with an undo button, kept for 6 seconds
+export function undoToast(msg, ops) {
+  toast(msg);
+  const el = document.querySelector('.toast');
+  const b = document.createElement('button'); b.className = 'undo'; b.textContent = 'تراجع';
+  b.onclick = () => {
+    clearTimeout(toastTimer); el.classList.remove('show');
+    store.set(s => applyUndo(s, ops));
+    toast('تم التراجع ↩︎');
+  };
+  el.append(b);
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 6000);
 }
 
 // ---------- sheet ----------
@@ -139,8 +160,7 @@ export function editRate() {
     title: 'سعر الصرف', done: a => {
       const v = num(a.el.querySelector('input').value);
       if (v <= 0) { toast('أدخل سعراً صحيحاً', true); return false; }
-      store.set(s => setSettings(s, { rate: v }));
-      toast('تم تحديث سعر الصرف');
+      store.set(s => setSettings(s, { rate: v }), { undo: 'تم تحديث سعر الصرف' });
     },
     html: h`<p class="section-h">سعر الدولار بالليرة السورية الجديدة</p>
       <div class="group"><div class="field"><label>1 دولار =</label><input class="ltr" type="text" inputmode="decimal" value="${state.settings.rate || ''}" placeholder="0"><span class="suffix">ل.س</span></div></div>

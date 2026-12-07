@@ -9,7 +9,7 @@ export function emptyState() {
   return {
     version: 1,
     settings: { storeName: '', taxNo: '', address: '', phone: '', rate: 0, rounding: 1, nextInvoiceNo: 1 },
-    products: [], customers: [], invoices: [], payments: [], moves: [],
+    products: [], customers: [], invoices: [], payments: [], moves: [], deleted: [],
   };
 }
 
@@ -38,6 +38,10 @@ export function voidPayment(state, id, reason) {
 
 export function addPayment(state, p) {
   return { ...state, payments: [...state.payments, { usd: 0, syp: 0, note: '', ...p, id: p.id || uid(), u: now() }] };
+}
+
+export function voidMove(state, id, reason) {
+  return { ...state, moves: state.moves.map(m => m.id === id ? { ...m, voided: true, voidReason: reason || '', u: now() } : m) };
 }
 
 export function addMoves(state, moves) {

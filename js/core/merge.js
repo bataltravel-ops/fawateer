@@ -14,6 +14,12 @@ function mergeList(a = [], b = []) {
 export function mergeState(local, remote) {
   const out = { ...local };
   for (const c of COLLS) if (remote[c]) out[c] = mergeList(local[c], remote[c]);
+  // tombstones from "undo": a record removed on either phone stays removed unless edited again afterwards
+  if (remote.deleted || local.deleted) {
+    out.deleted = mergeList(local.deleted || [], remote.deleted || []);
+    const gone = new Map(out.deleted.map(d => [d.id, d.u]));
+    for (const c of COLLS) out[c] = out[c].filter(r => !(gone.has(r.id) && gone.get(r.id) >= (r.u || 0)));
+  }
   if (remote.settings) {
     const newer = (remote.settings.u || 0) > (local.settings.u || 0) ? remote.settings : local.settings;
     out.settings = { ...local.settings, ...newer, nextInvoiceNo: Math.max(local.settings.nextInvoiceNo || 1, remote.settings.nextInvoiceNo || 1) };
@@ -27,7 +33,7 @@ const byId = (a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
 // files stored in the data repository: master.json + one file per month (YYYY-MM.json)
 export function partition(state) {
-  const files = { 'master.json': { settings: state.settings, products: [...state.products].sort(byId), customers: [...state.customers].sort(byId) } };
+  const files = { 'master.json': { settings: state.settings, products: [...state.products].sort(byId), customers: [...state.customers].sort(byId), deleted: [...(state.deleted || [])].sort(byId) } };
   for (const c of ['invoices', 'payments', 'moves']) {
     for (const r of state[c]) {
       const f = r.date.slice(0, 7) + '.json';

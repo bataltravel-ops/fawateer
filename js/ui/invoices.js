@@ -42,6 +42,7 @@ function invView(id) {
       <p class="section-h">المواد</p>
       <div class="group">${inv.lines.map((l, i) => line(l, s.lines[i]))}</div>
       ${inv.returns?.length ? h`<p class="section-h">مرتجع</p><div class="group">${inv.returns.map((l, i) => line(l, s.returnLines[i], '-'))}</div>` : ''}
+      ${inv.note ? h`<p class="section-h">ملاحظات</p><div class="group"><div class="row"><span class="grow" style="white-space:pre-wrap">${inv.note}</span></div></div>` : ''}
       <p class="section-h">الحساب</p>
       <div class="group">
         ${u.returns || u.discount ? pair('المجموع', fmtUSD(u.subtotal), fmtSYP(s.subtotal)) : ''}
@@ -62,7 +63,7 @@ function invView(id) {
           html: h`<p class="section-h">سبب الإلغاء</p><div class="group"><div class="field"><input data-r placeholder="مثال: خطأ في الكمية"></div></div>
             ${cust && u.paid > 0 ? h`<p class="section-h">المبلغ المدفوع على هذه الفاتورة: ${fmtUSD(u.paid)}</p><div class="group"><label class="row"><span class="grow">إبقاء المبلغ المدفوع في حساب العميل كدفعة</span><input type="checkbox" data-keep checked style="width:22px;height:22px"></label></div>
             <p class="section-f">ألغِ التحديد فقط إن أعدت المال للعميل.</p>` : ''}`,
-          done(a) { const keep = !!a.el.querySelector('[data-keep]')?.checked; store.set(s2 => voidInvoice(s2, id, a.el.querySelector('[data-r]').value.trim(), { keepPayment: keep })); toast('تم إلغاء الفاتورة'); },
+          done(a) { const keep = !!a.el.querySelector('[data-keep]')?.checked; store.set(s2 => voidInvoice(s2, id, a.el.querySelector('[data-r]').value.trim(), { keepPayment: keep }), { undo: 'تم إلغاء الفاتورة' }); },
         });
       });
     },

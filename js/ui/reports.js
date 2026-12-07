@@ -1,4 +1,5 @@
-import { h, raw, route, store, today, render } from '../app.js';
+import { h, raw, route, store, today, render, fmtDate, toast } from '../app.js';
+import { totalsUSD } from '../core/invoice.js';
 import { dayReport, daySales } from '../core/inventory.js';
 import { fmtUSD, fmtSYP } from '../core/money.js';
 
@@ -13,7 +14,7 @@ function reports() {
     title: 'التقارير',
     html: h`<div class="group" style="margin-bottom:14px"><div class="field"><label>اليوم</label><input type="date" class="ltr" value="${day}" data-day max="${today()}"></div></div>
       <div class="cards">
-        <div class="card"><div class="k">المبيعات (${s.invoices} فاتورة)</div><div class="v">${fmtUSD(s.totalUSD)}</div></div>
+        <a class="card link" href="#/dayinv/${day}"><div class="k">المبيعات (${s.invoices} فاتورة) <span class="chev"></span></div><div class="v">${fmtUSD(s.totalUSD)}</div></a>
         <div class="card"><div class="k">ديون جديدة</div><div class="v" style="color:var(--red)">${fmtUSD(s.newDebtUSD)}</div></div>
         <div class="card"><div class="k">نقد مع الفواتير</div><div class="v">${fmtUSD(s.cashUSD)}</div><div class="v2">${fmtSYP(s.cashSYP)}</div></div>
         <div class="card"><div class="k">تحصيل ديون</div><div class="v" style="color:var(--green)">${fmtUSD(s.paymentsUSD)}</div><div class="v2">${fmtSYP(s.paymentsSYP)}</div></div>
@@ -21,6 +22,8 @@ function reports() {
       <div class="cards" style="grid-template-columns:1fr;margin-top:10px">
         <div class="card"><div class="k">مجموع النقد الذي يجب أن يكون معك اليوم</div><div class="v">${fmtUSD(s.cashUSD + s.paymentsUSD)}</div><div class="v2">${fmtSYP(s.cashSYP + s.paymentsSYP)}</div></div>
       </div>
+      <p class="section-h">تقارير PDF للمحاسب</p>
+      <div class="btn-row"><button class="btn" data-pdf-day>تقرير هذا اليوم</button><button class="btn secondary" data-pdf-bal>أرصدة العملاء</button></div>
       <p class="section-h">جرد البضاعة لهذا اليوم</p>
       ${rows.length ? h`<div class="group scroll-x"><table class="tbl wide"><thead><tr>
           <th>المادة</th><th>أول اليوم</th><th>تحميل</th><th>مبيع</th><th>هدايا</th><th>تبديل</th><th>تالف</th><th>تفريغ</th><th>فرق الجرد</th><th>المتوقع</th><th>تالف بالسيارة</th></tr></thead><tbody>
@@ -32,7 +35,33 @@ function reports() {
     mount(main) {
       const d = main.querySelector('[data-day]');
       d.onchange = () => { day = d.value || today(); pickedOn = today(); render(); };
+      const pdf = (btn, fn) => btn.onclick = async () => {
+        if (btn.disabled) return; btn.disabled = true; const t = btn.textContent; btn.textContent = 'جاري التجهيز…';
+        try { const m = await import('../report-pdf.js'); await fn(m); }
+        catch (e) { console.error(e); toast('تعذّر إنشاء التقرير: ' + (e?.message || e), true); }
+        finally { btn.disabled = false; btn.textContent = t; }
+      };
+      pdf(main.querySelector('[data-pdf-day]'), m => m.shareDaily(store.get(), day));
+      pdf(main.querySelector('[data-pdf-bal]'), m => m.shareBalances(store.get()));
     },
   };
 }
-export function register() { route('reports', reports); }
+// invoices of one day, in number order
+function dayInvoices(d = today()) {
+  const st = store.get();
+  const name = id => st.customers.find(c => c.id === id)?.name || 'عميل نقدي';
+  const list = st.invoices.filter(i => i.date.slice(0, 10) === d).sort((a, b) => a.no - b.no);
+  const live = list.filter(i => !i.voided).map(totalsUSD);
+  const total = live.reduce((a, t) => a + t.total, 0), debt = live.reduce((a, t) => a + Math.max(0, t.total - t.paid), 0);
+  return {
+    title: `فواتير ${fmtDate(d, false)}`, back: 'reports', backLabel: 'التقارير', tab: 'reports',
+    html: h`${list.length ? h`<div class="group">${list.map(i => { const t = totalsUSD(i); return h`
+        <a class="row" href="#/inv/${i.id}"><span class="grow"><span class="title ${i.voided ? 'voided' : ''}">#${i.no} · ${name(i.customerId)}</span><span class="sub">${fmtDate(i.date).slice(11)}${t.total - t.paid > 0.005 && !i.voided ? ' · باقي ' + fmtUSD(t.total - t.paid) : ''}</span></span>
+        ${i.voided ? h`<span class="pill red">ملغاة</span>` : t.total - t.paid > 0.005 ? h`<span class="pill orange">آجل</span>` : ''}
+        <span class="badge num">${fmtUSD(t.total)}</span><span class="chev"></span></a>`; })}</div>
+      <p class="section-f">${live.length} فاتورة · المجموع ${fmtUSD(total)}${debt > 0.005 ? ' · منها آجل ' + fmtUSD(debt) : ''}</p>`
+      : h`<div class="empty"><div class="big">لا توجد فواتير في هذا اليوم</div></div>`}`,
+  };
+}
+
+export function register() { route('reports', reports); route('dayinv', dayInvoices); }

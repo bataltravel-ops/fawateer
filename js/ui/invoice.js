@@ -9,7 +9,7 @@ import { printOrShare } from './print-flow.js';
 const KEY = 'invoiceDraft';
 let draft = JSON.parse(localStorage.getItem(KEY) || 'null') || blank();
 let filter = '', showReturns = false;
-function blank() { return { customerId: undefined, qty: {}, ret: {}, retPrice: {}, discountPct: null }; }
+function blank() { return { customerId: undefined, qty: {}, ret: {}, retPrice: {}, discountPct: null, note: '' }; }
 function saveDraft() { localStorage.setItem(KEY, JSON.stringify(draft)); }
 
 export function startInvoiceFor(customerId) {
@@ -27,6 +27,7 @@ function buildInvoice(st) {
     date: nowISO(), customerId: cust ? cust.id : null, rate: st.settings.rate, rounding: st.settings.rounding || 1,
     discountPct: draft.discountPct ?? (cust?.discountPct || 0),
     lines: mk(draft.qty), returns: mk(draft.ret, draft.retPrice || {}), paidUSD: 0, paidSYP: 0,
+    ...(draft.note?.trim() ? { note: draft.note.trim() } : {}),
   };
 }
 
@@ -72,6 +73,8 @@ function invoiceView() {
           <button class="row" data-toggle-ret><span class="grow">مرتجع (يُخصم من الفاتورة)</span><span class="val" data-retcount></span><span class="chev" style="transform:rotate(${showReturns || Object.values(draft.ret).some(q => q > 0) ? -90 : 0}deg)"></span></button>
         </div>
         ${showReturns || Object.values(draft.ret).some(q => q > 0) ? h`<p class="section-f">المادة المرتجعة تدخل السيارة كبضاعة تالفة/منتهية.</p><div class="group" data-list="ret" style="margin-top:8px">${prods.map(p => prodRow(p, 'ret'))}</div>` : ''}
+        <p class="section-h">ملاحظات</p>
+        <div class="group"><textarea data-note rows="2" maxlength="300" placeholder="تُطبع على الفاتورة (اختياري)">${draft.note || ''}</textarea></div>
       ` : h`<div class="empty"><div class="big">أضف المواد أولاً</div>أضف المواد التي تبيعها مع أسعارها بالدولار.</div><button class="btn" data-goprod>إضافة المواد</button>`}
       <div class="inv-footer"><div class="tot"><div class="usd" data-tusd>$0.00</div><div class="syp" data-tsyp></div></div>
         <button class="btn" data-save disabled>حفظ وطباعة</button></div>`,
@@ -83,6 +86,8 @@ function invoiceView() {
       main.querySelector('[data-toggle-ret]')?.addEventListener('click', () => { showReturns = !showReturns; render(); });
       const disc = main.querySelector('[data-disc]');
       disc?.addEventListener('input', () => { draft.discountPct = disc.value.trim() === '' ? null : Math.min(100, Math.max(0, num(disc.value))); saveDraft(); refresh(main); });
+      const note = main.querySelector('[data-note]');
+      note?.addEventListener('input', () => { draft.note = note.value; saveDraft(); });
       const flt = main.querySelector('[data-filter]');
       flt?.addEventListener('input', () => { filter = flt.value.trim(); applyFilter(main); });
       applyFilter(main);

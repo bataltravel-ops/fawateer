@@ -1,5 +1,5 @@
 import { h, raw, route, store, toast, sheet, num, icons, nowISO, today, confirmSheet, fmtDate } from '../app.js';
-import { addMoves } from '../core/state.js';
+import { addMoves, voidMove } from '../core/state.js';
 import { stockAt, unloadAllMoves, countAdjustMoves } from '../core/inventory.js';
 
 const ACTIONS = {
@@ -33,11 +33,25 @@ function car() {
       ${totalDamaged ? h`<p class="section-f">لديك ${totalDamaged} قطعة تالفة/منتهية يجب تسليمها للمستودع.</p>` : ''}`
       : h`<div class="empty"><div class="big">السيارة فارغة</div>سجّل حمولة اليوم من زر "تحميل من المستودع".</div>`}
       ${todayMoves.length ? h`<p class="section-h">حركات اليوم</p><div class="group">${todayMoves.map(m => h`
-        <div class="row"><span class="grow"><span class="title">${mLabel(m)} · ${pname(m.productId)}</span><span class="sub">${fmtDate(m.date).slice(11)}${cname(m.customerId) ? ' · ' + cname(m.customerId) : ''}</span></span><span class="badge num">${m.type === 'load' || (m.type === 'adjust' && m.qty > 0) ? '+' : m.type === 'adjust' ? '' : '−'}${m.qty}</span></div>`)}</div>` : ''}`,
+        <button class="row ${m.voided ? 'voided' : ''}" data-move="${m.id}"><span class="grow"><span class="title">${mLabel(m)} · ${pname(m.productId)}</span><span class="sub">${fmtDate(m.date).slice(11)}${cname(m.customerId) ? ' · ' + cname(m.customerId) : ''}</span></span><span class="badge num">${m.type === 'load' || (m.type === 'adjust' && m.qty > 0) ? '+' : m.type === 'adjust' ? '' : '−'}${m.qty}</span></button>`)}</div>
+      <p class="section-f">اضغط على أي حركة لإلغائها إن كانت خطأ.</p>` : ''}`,
     mount(main) {
       main.querySelectorAll('[data-act]').forEach(b => b.onclick = () => b.dataset.act === 'unload' ? unload() : moveSheet(b.dataset.act));
+      main.querySelectorAll('[data-move]').forEach(b => b.onclick = () => voidMoveSheet(st.moves.find(m => m.id === b.dataset.move), mLabel, pname));
     },
   };
+}
+
+function voidMoveSheet(m, mLabel, pname) {
+  if (!m) return;
+  if (m.voided) { toast('هذه الحركة ملغاة' + (m.voidReason ? ': ' + m.voidReason : '')); return; }
+  sheet({
+    title: 'إلغاء الحركة', doneLabel: 'إلغاء الحركة',
+    html: h`<p class="section-f" style="font-size:15px;padding-top:0">${mLabel(m)} · ${pname(m.productId)} · الكمية ${Math.abs(m.qty)}</p>
+      <div class="group"><div class="field"><label>السبب</label><input data-r placeholder="مثلاً: كمية خاطئة"></div></div>
+      <p class="section-f">تُشطب الحركة ويعود الجرد كما كان قبلها. يمكنك تسجيلها من جديد بالكمية الصحيحة.</p>`,
+    done(a) { store.set(s => voidMove(s, m.id, a.el.querySelector('[data-r]').value.trim()), { undo: 'تم إلغاء الحركة' }); },
+  });
 }
 
 async function unload() {
@@ -47,7 +61,7 @@ async function unload() {
   const good = moves.filter(m => m.condition === 'good').reduce((a, m) => a + m.qty, 0);
   const bad = moves.filter(m => m.condition === 'damaged').reduce((a, m) => a + m.qty, 0);
   if (await confirmSheet('تفريغ السيارة في المستودع', `سيتم تسجيل تسليم ${good} قطعة صالحة${bad ? ` و ${bad} قطعة تالفة/منتهية` : ''} للمستودع، وتصبح السيارة فارغة.`, 'تفريغ السيارة', false)) {
-    store.set(s => addMoves(s, moves)); toast('تم تفريغ السيارة');
+    store.set(s => addMoves(s, moves), { undo: 'تم تفريغ السيارة' });
   }
 }
 
@@ -92,10 +106,10 @@ function moveSheet(type) {
         moves = Object.entries(qty).filter(([, q]) => q > 0).map(([productId, q]) => ({ date, type, productId, qty: q, ...(customerId ? { customerId } : {}) }));
       }
       if (!moves.length) { if (type === 'count') { toast('الجرد مطابق ✓'); return; } toast('لم تحدد أي كمية', true); return false; }
-      store.set(s => addMoves(s, moves));
+      let msg = 'تم الحفظ';
       if (type === 'count') { const short = moves.filter(m => m.qty < 0).reduce((x, m) => x - m.qty, 0), extra = moves.filter(m => m.qty > 0).reduce((x, m) => x + m.qty, 0);
-        toast([short ? `نقص ${short} قطعة` : '', extra ? `زيادة ${extra} قطعة` : ''].filter(Boolean).join(' · ') + ' — تم تصحيح الجرد'); }
-      else toast('تم الحفظ');
+        msg = [short ? `نقص ${short} قطعة` : '', extra ? `زيادة ${extra} قطعة` : ''].filter(Boolean).join(' · ') + ' — تم تصحيح الجرد'; }
+      store.set(s => addMoves(s, moves), { undo: msg });
     },
   });
 }

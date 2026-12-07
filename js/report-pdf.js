@@ -1,0 +1,187 @@
+// A4 PDF reports for the accountant. Each page is drawn on a canvas (so Arabic shapes correctly)
+// and packed into a PDF as an image.
+import { imagesToPdf } from './core/pdf.js';
+import { dayReport, daySales } from './core/inventory.js';
+import { balances } from './core/ledger.js';
+import { totalsUSD } from './core/invoice.js';
+import { fmtUSD, fmtSYP, usd2 } from './core/money.js';
+import { shareOrDownload } from './db.js';
+
+const W = 1240, H = 1754, M = 80;               // A4 at 150 dpi
+const FONT = '-apple-system, "SF Arabic", "Geeza Pro", Tahoma, Arial, sans-serif';
+const INK = '#111', GREY = '#666', LINE = '#c8c8cc', HEAD = '#eef1f6', RED = '#c62828';
+
+function fmtDay(d) { const [y, m, dd] = d.split('-'); return `${dd}/${m}/${y}`; }
+function stamp() {
+  const d = new Date(), p = n => String(n).padStart(2, '0');
+  return `${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+function doc(st, title, subtitle) {
+  const pages = [];
+  let x, y;
+  const font = (size, bold) => { x.font = `${bold ? 700 : 500} ${size}px ${FONT}`; };
+  const text = (t, px, size, { bold = false, align = 'right', color = INK, dir = 'rtl' } = {}) => {
+    font(size, bold); x.fillStyle = color; x.direction = dir; x.textAlign = align; x.fillText(String(t), px, y);
+  };
+  const fit = (t, maxW) => { // shorten long cell text with an ellipsis
+    t = String(t ?? ''); if (x.measureText(t).width <= maxW) return t;
+    while (t.length > 1 && x.measureText(t + '…').width > maxW) t = t.slice(0, -1);
+    return t + '…';
+  };
+  function newPage() {
+    const c = document.createElement('canvas'); c.width = W; c.height = H;
+    x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, W, H); x.textBaseline = 'alphabetic';
+    pages.push(c); y = M + 30;
+    if (pages.length === 1) {
+      if (st.settings.storeName) { text(st.settings.storeName, W - M, 40, { bold: true }); y += 52; }
+      text(title, W - M, 34, { bold: true }); y += 44;
+      if (subtitle) { text(subtitle, W - M, 24, { color: GREY }); y += 20; }
+    } else { text(title, W - M, 24, { bold: true, color: GREY }); }
+    y += 16; x.fillStyle = INK; x.fillRect(M, y, W - 2 * M, 3); y += 40;
+  }
+  const need = h => { if (y + h > H - M - 40) newPage(); };
+  newPage();
+
+  const api = {
+    section(t) { need(110); y += 18; text(t, W - M, 28, { bold: true }); y += 22; },
+    note(t, color = GREY) { need(50); y += 22; text(t, W - M, 21, { color }); y += 18; },
+    // cols: [{ t: 'heading', w: fraction, num: true }] laid out right to left; rows: arrays of cells
+    table(cols, rows, { total } = {}) {
+      const width = W - 2 * M, rowH = 46, sum = cols.reduce((a, c) => a + c.w, 0);
+      const xs = []; let right = W - M;
+      for (const c of cols) { const w = c.w / sum * width; xs.push({ right, w }); right -= w; }
+      const drawRow = (cells, { head = false, bold = false, fill = null } = {}) => {
+        const top = y;
+        if (fill) { x.fillStyle = fill; x.fillRect(M, top, width, rowH); }
+        y = top + 31;
+        cells.forEach((v, i) => {
+          const { right: r, w } = xs[i], c = cols[i];
+          const cell = v && typeof v === 'object' ? v : { v };
+          font(21, head || bold || cell.bold);
+          const t = fit(cell.v, w - 16);
+          if (c.num && !head) text(t, r - 8, 21, { bold: bold || cell.bold, align: 'right', dir: 'ltr', color: cell.color || INK });
+          else text(t, r - 8, 21, { bold: head || bold || cell.bold, color: cell.color || INK });
+        });
+        y = top + rowH;
+        x.fillStyle = LINE; x.fillRect(M, y - 1, width, 1);
+      };
+      const header = () => drawRow(cols.map(c => c.t), { head: true, fill: HEAD });
+      need(rowH * 2); header();
+      for (const r of rows) { if (y + rowH > H - M - 40) { newPage(); header(); } drawRow(r); }
+      if (total) { need(rowH); drawRow(total, { bold: true, fill: HEAD }); }
+      y += 14;
+    },
+    // big figure boxes in a row
+    boxes(items) {
+      const gap = 20, n = items.length, w = (W - 2 * M - gap * (n - 1)) / n, bh = 120;
+      need(bh + 20);
+      items.forEach((it, i) => {
+        const r = W - M - i * (w + gap), top = y;
+        x.fillStyle = HEAD; x.beginPath(); x.roundRect(r - w, top, w, bh, 14); x.fill();
+        y = top + 36; text(it.k, r - 18, 20, { color: GREY });
+        y = top + 76; text(it.v, r - 18, 30, { bold: true, color: it.color || INK, dir: 'ltr' });
+        if (it.v2) { y = top + 106; text(it.v2, r - 18, 20, { color: GREY, dir: 'ltr' }); }
+        y = top;
+      });
+      y += bh + 20;
+    },
+    finish() {
+      pages.forEach((c, i) => {
+        x = c.getContext('2d'); y = H - M + 10;
+        text(`صفحة ${i + 1} من ${pages.length}`, W - M, 18, { color: GREY });
+        text(`أُنشئ في ${stamp()}`, M, 18, { color: GREY, align: 'left', dir: 'rtl' });
+      });
+      return pages;
+    },
+  };
+  return api;
+}
+
+async function toPdf(pages) {
+  const imgs = [];
+  for (const c of pages) {
+    const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.85));
+    imgs.push({ jpeg: new Uint8Array(await blob.arrayBuffer()), width: c.width, height: c.height });
+  }
+  return new Blob([imagesToPdf(imgs)], { type: 'application/pdf' });
+}
+
+const custName = (st, id) => st.customers.find(c => c.id === id)?.name || 'عميل نقدي';
+const dash = v => v ? v : '';
+
+export function dailyPages(st, day) {
+  const s = daySales(st, day);
+  const d = doc(st, 'تقرير المبيعات اليومي', `التاريخ: ${fmtDay(day)}${st.settings.rate ? ` · سعر الصرف: $1 = ${st.settings.rate.toLocaleString('en-US')} ل.س` : ''}`);
+  d.boxes([
+    { k: `المبيعات (${s.invoices} فاتورة)`, v: fmtUSD(s.totalUSD) },
+    { k: 'ديون جديدة', v: fmtUSD(s.newDebtUSD), color: RED },
+    { k: 'مجموع النقد المستلم', v: fmtUSD(usd2(s.cashUSD + s.paymentsUSD)), v2: fmtSYP(s.cashSYP + s.paymentsSYP) },
+  ]);
+  d.table([{ t: 'البند', w: 4 }, { t: 'دولار', w: 2, num: true }, { t: 'ليرة سورية', w: 2, num: true }], [
+    ['نقد مع الفواتير', fmtUSD(s.cashUSD), fmtSYP(s.cashSYP)],
+    ['تحصيل ديون سابقة', fmtUSD(s.paymentsUSD), fmtSYP(s.paymentsSYP)],
+  ], { total: ['المجموع', fmtUSD(usd2(s.cashUSD + s.paymentsUSD)), fmtSYP(s.cashSYP + s.paymentsSYP)] });
+
+  const invs = st.invoices.filter(i => i.date.slice(0, 10) === day).sort((a, b) => a.no - b.no);
+  d.section('الفواتير');
+  if (invs.length) {
+    let tt = 0, tu = 0, tsy = 0, tl = 0;
+    const rows = invs.map(i => {
+      const t = totalsUSD(i), left = Math.max(0, usd2(t.total - t.paid));
+      if (i.voided) return [String(i.no), { v: custName(st, i.customerId) + ' (ملغاة)', color: GREY }, { v: fmtUSD(t.total), color: GREY }, '', '', ''];
+      tt += t.total; tu += i.paidUSD || 0; tsy += i.paidSYP || 0; tl += left;
+      return [String(i.no), custName(st, i.customerId), fmtUSD(t.total), dash(i.paidUSD) && fmtUSD(i.paidUSD), dash(i.paidSYP) && fmtSYP(i.paidSYP), left > 0.005 ? { v: fmtUSD(left), color: RED } : ''];
+    });
+    d.table([{ t: 'رقم', w: 1 }, { t: 'العميل', w: 4 }, { t: 'الإجمالي', w: 2, num: true }, { t: 'مدفوع $', w: 2, num: true }, { t: 'مدفوع ل.س', w: 2.4, num: true }, { t: 'الباقي (دين)', w: 2, num: true }],
+      rows, { total: ['', 'المجموع', fmtUSD(usd2(tt)), fmtUSD(usd2(tu)), fmtSYP(tsy), fmtUSD(usd2(tl))] });
+  } else d.note('لا توجد فواتير في هذا اليوم.');
+
+  const pays = st.payments.filter(p => p.date.slice(0, 10) === day && !p.voided);
+  d.section('تحصيل الديون (دفعات منفصلة)');
+  if (pays.length) {
+    d.table([{ t: 'العميل', w: 4 }, { t: 'دولار', w: 2, num: true }, { t: 'ليرة سورية', w: 2.4, num: true }, { t: 'ملاحظة', w: 3 }],
+      pays.map(p => [custName(st, p.customerId), dash(p.usd) && fmtUSD(p.usd), dash(p.syp) && fmtSYP(p.syp), p.note || '']),
+      { total: ['المجموع', fmtUSD(s.paymentsUSD), fmtSYP(s.paymentsSYP), ''] });
+  } else d.note('لا توجد دفعات في هذا اليوم.');
+
+  const rows = dayReport(st, day);
+  d.section('جرد البضاعة');
+  if (rows.length) {
+    d.table([{ t: 'المادة', w: 4 }, { t: 'أول اليوم', w: 1.5, num: true }, { t: 'تحميل', w: 1.3, num: true }, { t: 'مبيع', w: 1.3, num: true }, { t: 'هدايا', w: 1.3, num: true },
+      { t: 'تبديل', w: 1.3, num: true }, { t: 'تالف', w: 1.3, num: true }, { t: 'تفريغ', w: 1.3, num: true }, { t: 'فرق', w: 1.2, num: true }, { t: 'المتوقع', w: 1.5, num: true }],
+      rows.map(r => [r.name, String(r.opening.good), dash(r.load), dash(r.sold), dash(r.gift), dash(r.exchange), dash(r.damage), dash(r.unloadGood),
+        r.adjust ? { v: (r.adjust > 0 ? '+' : '') + r.adjust, color: r.adjust < 0 ? RED : INK } : '', { v: String(r.expected.good), bold: true }]));
+    const dmg = rows.filter(r => r.expected.damaged > 0);
+    if (dmg.length) d.note('تالف/منتهي في السيارة يجب تسليمه للمستودع: ' + dmg.map(r => `${r.name} ${r.expected.damaged}`).join('، '));
+  } else d.note('لا توجد حركة بضاعة في هذا اليوم.');
+  return d.finish();
+}
+
+export function balancesPages(st) {
+  const rate = st.settings.rate || 0;
+  const list = st.customers.map(c => ({ c, ...balances(st, c.id) }))
+    .filter(b => Math.abs(b.usd) > 0.005 || Math.abs(b.syp) > 0.5)
+    .sort((a, b) => (b.usd + (rate ? b.syp / rate : 0)) - (a.usd + (rate ? a.syp / rate : 0)));
+  const today = new Date(); const day = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+  const d = doc(st, 'تقرير أرصدة العملاء', `حتى تاريخ: ${fmtDay(day)} · عدد العملاء: ${list.length}`);
+  const owedUSD = list.reduce((a, b) => a + Math.max(0, b.usd), 0), owedSYP = list.reduce((a, b) => a + Math.max(0, b.syp), 0);
+  d.boxes([
+    { k: 'مجموع الديون بالدولار', v: fmtUSD(usd2(owedUSD)), color: RED },
+    { k: 'مجموع الديون بالليرة', v: fmtSYP(owedSYP), color: RED },
+  ]);
+  const cell = (v, f) => Math.abs(v) < (f === fmtUSD ? 0.005 : 0.5) ? '' : v > 0 ? { v: f(v), color: RED } : { v: f(-v) + ' له' };
+  if (list.length) {
+    d.table([{ t: '#', w: 0.8 }, { t: 'العميل', w: 4.5 }, { t: 'الهاتف', w: 2.6 }, { t: 'الدين بالدولار', w: 2.4, num: true }, { t: 'الدين بالليرة', w: 2.8, num: true }],
+      list.map((b, i) => [String(i + 1), b.c.name, b.c.phone || '', cell(b.usd, fmtUSD), cell(b.syp, fmtSYP)]),
+      { total: ['', 'الصافي', '', fmtUSD(usd2(list.reduce((a, b) => a + b.usd, 0))), fmtSYP(list.reduce((a, b) => a + b.syp, 0))] });
+    d.note('"له" تعني رصيداً لصالح العميل.');
+  } else d.note('لا توجد ديون على أي عميل.');
+  return d.finish();
+}
+
+export async function shareDaily(st, day) { await shareOrDownload(await toPdf(dailyPages(st, day)), `تقرير-مبيعات-${day}.pdf`); }
+export async function shareBalances(st) {
+  const d = new Date(), day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  await shareOrDownload(await toPdf(balancesPages(st)), `تقرير-أرصدة-${day}.pdf`);
+}

@@ -17,6 +17,7 @@ function events(state) {
     for (const l of inv.returns || []) out.push({ date: inv.date, productId: l.productId, field: 'returnsIn', qty: l.qty });
   }
   for (const m of state.moves) {
+    if (m.voided) continue;
     const field = m.type === 'unload' ? (m.condition === 'damaged' ? 'unloadDamaged' : 'unloadGood') : m.type;
     out.push({ date: m.date, productId: m.productId, field, qty: m.qty });
   }

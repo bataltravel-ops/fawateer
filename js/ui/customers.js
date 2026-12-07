@@ -69,8 +69,7 @@ export function editCustomer(c = null, onSaved) {
       a.el.querySelectorAll('[data-sp]').forEach(i => { const v = num(i.value); if (v > 0) special[i.dataset.sp] = v; });
       const item = { ...c, name, phone: g('phone'), area: g('area'), discountPct: Math.min(100, Math.max(0, num(g('discountPct')))), openingUSD: usd2(num(g('openingUSD'))), openingSYP: Math.round(num(g('openingSYP'))), special };
       let saved;
-      store.set(st => { const ns = upsert(st, 'customers', item); saved = ns.customers.find(x => x.name === name && (x.id === c.id || !c.id)) || ns.customers.at(-1); return ns; });
-      toast(isNew ? 'تمت إضافة العميل' : 'تم الحفظ');
+      store.set(st => { const ns = upsert(st, 'customers', item); saved = ns.customers.find(x => x.name === name && (x.id === c.id || !c.id)) || ns.customers.at(-1); return ns; }, { undo: isNew ? 'تمت إضافة العميل' : 'تم الحفظ' });
       onSaved?.(saved);
     },
   });
@@ -105,8 +104,7 @@ export function paymentSheet(customer) {
       if (usd <= 0 && syp <= 0) { toast('أدخل مبلغ الدفعة', true); return false; }
       const p = { date: nowISO(), customerId: customer.id, usd, syp, rate, note: a.el.querySelector('[data-note]').value.trim() };
       let saved;
-      store.set(st => { const ns = addPayment(st, p); saved = ns.payments.at(-1); return ns; });
-      toast('تم تسجيل الدفعة');
+      store.set(st => { const ns = addPayment(st, p); saved = ns.payments.at(-1); return ns; }, { undo: 'تم تسجيل الدفعة' });
       if (a.el.querySelector('[data-print]').checked) printOrShare({ payment: saved });
     },
   });
@@ -121,7 +119,7 @@ function paymentActions(p) {
       <div class="group"><div class="field"><input data-r placeholder="سبب الإلغاء"></div><button class="row danger" data-void>إلغاء الدفعة</button></div>`,
     mount(a) {
       a.el.querySelector('[data-reprint]').onclick = () => { a.close(); printOrShare({ payment: p }); };
-      a.el.querySelector('[data-void]').onclick = () => { store.set(s => voidPayment(s, p.id, a.el.querySelector('[data-r]').value.trim())); a.close(); toast('تم إلغاء الدفعة'); };
+      a.el.querySelector('[data-void]').onclick = () => { store.set(s => voidPayment(s, p.id, a.el.querySelector('[data-r]').value.trim()), { undo: 'تم إلغاء الدفعة' }); a.close(); };
     },
   });
 }

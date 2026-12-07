@@ -21,7 +21,7 @@ export function editProduct(p = null) {
       price.addEventListener('input', upd); upd();
       if (isNew) setTimeout(() => a.el.querySelector('input').focus(), 350);
       a.el.querySelector('[data-toggle]')?.addEventListener('click', () => {
-        store.set(s => upsert(s, 'products', { ...p, active: p.active === false }));
+        store.set(s => upsert(s, 'products', { ...p, active: p.active === false }), { undo: p.active === false ? 'تم تفعيل المادة' : 'تم إيقاف المادة' });
         a.close();
       });
     },
@@ -30,8 +30,7 @@ export function editProduct(p = null) {
       const name = g('name'), priceUSD = num(g('priceUSD'));
       if (!name) { toast('اكتب اسم المادة', true); return false; }
       if (priceUSD <= 0) { toast('أدخل السعر بالدولار', true); return false; }
-      store.set(s => upsert(s, 'products', { ...p, name, unit: g('unit'), priceUSD }));
-      toast(isNew ? 'تمت إضافة المادة' : 'تم الحفظ');
+      store.set(s => upsert(s, 'products', { ...p, name, unit: g('unit'), priceUSD }), { undo: isNew ? 'تمت إضافة المادة' : 'تم الحفظ' });
     },
   });
 }

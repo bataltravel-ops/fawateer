@@ -113,7 +113,7 @@ function settings() {
         try { const logo = await shrinkImage(file); store.set(st => setSettings(st, { logo })); toast('تم حفظ اللوغو'); }
         catch { toast('تعذّر قراءة الصورة', true); }
       }));
-      main.querySelector('[data-logo-del]')?.addEventListener('click', () => { store.set(st => setSettings(st, { logo: '' })); toast('تم حذف اللوغو'); });
+      main.querySelector('[data-logo-del]')?.addEventListener('click', () => { store.set(st => setSettings(st, { logo: '' }), { undo: 'تم حذف اللوغو' }); });
       main.querySelector('[data-preview-logo]')?.addEventListener('click', () => previewSample());
     },
   };
