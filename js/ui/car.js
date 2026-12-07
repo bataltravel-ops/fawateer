@@ -1,6 +1,16 @@
 import { h, raw, route, store, toast, sheet, num, icons, nowISO, today, confirmSheet, fmtDate } from '../app.js';
 import { addMoves, voidMove } from '../core/state.js';
 import { stockAt, unloadAllMoves, countAdjustMoves } from '../core/inventory.js';
+import { productLabel, sortProducts, brandList } from '../core/brands.js';
+
+const brandOf = p => (p.brand || '').trim() || 'أخرى';
+// insert a heading before each brand when there is more than one brand
+function withBrandHeads(list, head) {
+  if (brandList(list).length < 2) return list.map(p => ({ p }));
+  const out = []; let cur = null;
+  for (const p of list) { if (brandOf(p) !== cur) { cur = brandOf(p); out.push({ head: head(cur) }); } out.push({ p }); }
+  return out;
+}
 
 const ACTIONS = {
   load: { t: 'تحميل من المستودع', c: '#007AFF', i: 'load', help: 'ما حمّلته الآن إلى السيارة (يُضاف لما بقي من أمس).' },
@@ -14,13 +24,12 @@ const ACTIONS = {
 function car() {
   const st = store.get();
   const stock = stockAt(st, nowISO() + '~');
-  const prods = st.products.filter(p => stock[p.id]?.good || stock[p.id]?.damaged || p.active !== false)
-    .sort((a, b) => a.name.localeCompare(b.name, 'ar'));
+  const prods = sortProducts(st.products.filter(p => stock[p.id]?.good || stock[p.id]?.damaged || p.active !== false));
   const withStock = prods.filter(p => stock[p.id]?.good || stock[p.id]?.damaged);
   const totalDamaged = Object.values(stock).reduce((a, s) => a + Math.max(0, s.damaged), 0);
   const tile = k => h`<button class="tile" data-act="${k}"><span class="ico" style="background:${ACTIONS[k].c}">${raw(icons[ACTIONS[k].i])}</span>${ACTIONS[k].t}</button>`;
   const todayMoves = st.moves.filter(m => m.date.startsWith(today())).reverse();
-  const pname = id => st.products.find(p => p.id === id)?.name || '';
+  const pname = id => { const p = st.products.find(p => p.id === id); return p ? productLabel(p) : ''; };
   const cname = id => st.customers.find(c => c.id === id)?.name;
   const mLabel = m => m.type === 'unload' ? (m.condition === 'damaged' ? 'تسليم تالف للمستودع' : 'تفريغ في المستودع') : m.type === 'adjust' ? 'تصحيح جرد' : ACTIONS[m.type]?.t;
   return {
@@ -28,7 +37,7 @@ function car() {
     html: h`<div class="tiles">${['load', 'damage', 'exchange', 'gift', 'count', 'unload'].map(tile)}</div>
       <p class="section-h">الموجود الآن في السيارة</p>
       ${withStock.length ? h`<div class="group"><table class="tbl"><thead><tr><th>المادة</th><th>صالح</th><th>تالف/منتهي</th></tr></thead><tbody>
-        ${withStock.map(p => h`<tr><td>${p.name}</td><td class="${stock[p.id].good < 0 ? 'neg' : ''}"><b>${stock[p.id].good}</b></td><td class="dmg">${stock[p.id].damaged || ''}</td></tr>`)}
+        ${withBrandHeads(withStock, b => h`<tr class="brand-row"><td colspan="3">${b}</td></tr>`).map(({ p, head }) => head || h`<tr><td>${productLabel(p)}</td><td class="${stock[p.id].good < 0 ? 'neg' : ''}"><b>${stock[p.id].good}</b></td><td class="dmg">${stock[p.id].damaged || ''}</td></tr>`)}
       </tbody></table></div>
       ${totalDamaged ? h`<p class="section-f">لديك ${totalDamaged} قطعة تالفة/منتهية يجب تسليمها للمستودع.</p>` : ''}`
       : h`<div class="empty"><div class="big">السيارة فارغة</div>سجّل حمولة اليوم من زر "تحميل من المستودع".</div>`}
@@ -69,7 +78,7 @@ function moveSheet(type) {
   const st = store.get();
   const A = ACTIONS[type];
   const stock = stockAt(st, nowISO() + '~');
-  const prods = st.products.filter(p => p.active !== false || stock[p.id]?.good).sort((a, b) => a.name.localeCompare(b.name, 'ar'));
+  const prods = sortProducts(st.products.filter(p => p.active !== false || stock[p.id]?.good));
   if (!prods.length) { toast('أضف المواد أولاً', true); return; }
   const qty = {};
   if (type === 'count') prods.forEach(p => { qty[p.id] = Math.max(0, stock[p.id]?.good || 0); });
@@ -77,7 +86,7 @@ function moveSheet(type) {
     title: A.t, doneLabel: 'حفظ',
     html: h`<p class="section-f" style="padding-top:0;padding-bottom:10px">${A.help}</p>
       ${A.cust ? h`<div class="group" style="margin-bottom:12px"><div class="field"><label>العميل</label><select data-cust><option value="">— بدون —</option>${st.customers.map(c => h`<option value="${c.id}">${c.name}</option>`)}</select></div></div>` : ''}
-      <div class="group">${prods.map(p => h`<div class="row"><span class="grow"><span class="title">${p.name}</span><span class="sub">${type === 'count' ? 'المتوقع' : 'في السيارة'}: ${stock[p.id]?.good || 0}${p.unit ? ' ' + p.unit : ''} <b data-diff="${p.id}"></b></span></span>
+      <div class="group">${withBrandHeads(prods, b => h`</div><p class="brand-h" style="font-size:19px">${b}</p><div class="group">`).map(({ p, head }) => head || h`<div class="row"><span class="grow"><span class="title">${productLabel(p)}</span><span class="sub">${type === 'count' ? 'المتوقع' : 'في السيارة'}: ${stock[p.id]?.good || 0}${p.unit ? ' ' + p.unit : ''} <b data-diff="${p.id}"></b></span></span>
         <div class="stepper ${qty[p.id] ? 'active' : ''}" data-pid="${p.id}"><button data-d="1">+</button><input class="q" inputmode="numeric" value="${qty[p.id] || 0}"><button data-d="-1">−</button></div></div>`)}</div>`,
     mount(a) {
       a.el.addEventListener('click', e => {

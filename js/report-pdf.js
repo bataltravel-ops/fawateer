@@ -6,6 +6,7 @@ import { balances } from './core/ledger.js';
 import { totalsUSD } from './core/invoice.js';
 import { fmtUSD, fmtSYP, usd2 } from './core/money.js';
 import { shareOrDownload } from './db.js';
+import { brandSales } from './core/brands.js';
 
 const W = 1240, H = 1754, M = 80;               // A4 at 150 dpi
 const FONT = '-apple-system, "SF Arabic", "Geeza Pro", Tahoma, Arial, sans-serif';
@@ -123,6 +124,12 @@ export function dailyPages(st, day) {
     ['تحصيل ديون سابقة', fmtUSD(s.paymentsUSD), fmtSYP(s.paymentsSYP)],
   ], { total: ['المجموع', fmtUSD(usd2(s.cashUSD + s.paymentsUSD)), fmtSYP(s.cashSYP + s.paymentsSYP)] });
 
+  const bs = brandSales(st, day);
+  if (bs.length > 1) {
+    d.section('المبيعات حسب الماركة');
+    d.table([{ t: 'الماركة', w: 4 }, { t: 'الكمية', w: 2, num: true }, { t: 'المبيعات بالدولار', w: 2.4, num: true }],
+      bs.map(b => [b.brand, String(b.qty), fmtUSD(b.usd)]), { total: ['المجموع', String(bs.reduce((a, b) => a + b.qty, 0)), fmtUSD(usd2(bs.reduce((a, b) => a + b.usd, 0)))] });
+  }
   const invs = st.invoices.filter(i => i.date.slice(0, 10) === day).sort((a, b) => a.no - b.no);
   d.section('الفواتير');
   if (invs.length) {
@@ -150,7 +157,7 @@ export function dailyPages(st, day) {
   if (rows.length) {
     d.table([{ t: 'المادة', w: 4 }, { t: 'أول اليوم', w: 1.5, num: true }, { t: 'تحميل', w: 1.3, num: true }, { t: 'مبيع', w: 1.3, num: true }, { t: 'هدايا', w: 1.3, num: true },
       { t: 'تبديل', w: 1.3, num: true }, { t: 'تالف', w: 1.3, num: true }, { t: 'تفريغ', w: 1.3, num: true }, { t: 'فرق', w: 1.2, num: true }, { t: 'المتوقع', w: 1.5, num: true }],
-      rows.map(r => [r.name, String(r.opening.good), dash(r.load), dash(r.sold), dash(r.gift), dash(r.exchange), dash(r.damage), dash(r.unloadGood),
+      rows.flatMap((r, i) => [...(new Set(rows.map(x => x.brand)).size > 1 && r.brand !== rows[i - 1]?.brand ? [{ brandRow: r.brand }] : []), r]).map(r => r.brandRow ? [{ v: r.brandRow, bold: true }, '', '', '', '', '', '', '', '', ''] : [r.name, String(r.opening.good), dash(r.load), dash(r.sold), dash(r.gift), dash(r.exchange), dash(r.damage), dash(r.unloadGood),
         r.adjust ? { v: (r.adjust > 0 ? '+' : '') + r.adjust, color: r.adjust < 0 ? RED : INK } : '', { v: String(r.expected.good), bold: true }]));
     const dmg = rows.filter(r => r.expected.damaged > 0);
     if (dmg.length) d.note('تالف/منتهي في السيارة يجب تسليمه للمستودع: ' + dmg.map(r => `${r.name} ${r.expected.damaged}`).join('، '));

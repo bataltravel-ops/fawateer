@@ -1,4 +1,5 @@
 import { h, raw, route, store, toast, sheet, num, icons, go, fmtDate, nowISO, render } from '../app.js';
+import { productLabel, sortProducts } from '../core/brands.js';
 import { upsert, addPayment, voidPayment } from '../core/state.js';
 import { fmtUSD, fmtSYP, usd2, toSYP } from '../core/money.js';
 import { balances, statement, debtors, owes } from '../core/ledger.js';
@@ -42,7 +43,7 @@ export function editCustomer(c = null, onSaved) {
   const isNew = !c;
   const s = store.get();
   c = c || { name: '', phone: '', area: '', discountPct: 0, openingUSD: 0, openingSYP: 0, special: {} };
-  const prods = s.products.filter(p => p.active !== false);
+  const prods = sortProducts(s.products.filter(p => p.active !== false));
   sheet({
     title: isNew ? 'عميل جديد' : 'تعديل العميل', doneLabel: 'حفظ',
     html: h`<p class="section-h">المعلومات</p><div class="group">
@@ -57,7 +58,7 @@ export function editCustomer(c = null, onSaved) {
       </div>
       <p class="section-f">الدَّين السابق: ما عليه في دفترك القديم. دَين الليرة يبقى بالليرة ولا يتأثر بسعر الصرف.</p>
       ${prods.length ? h`<p class="section-h">أسعار خاصة لهذا العميل</p><div class="group">${prods.map(p => h`
-        <div class="field"><label style="width:auto;flex:1">${p.name} <span class="sub" style="display:inline;color:var(--text2)">(${fmtUSD(p.priceUSD)})</span></label>
+        <div class="field"><label style="width:auto;flex:1">${p.brand ? p.brand + ' · ' : ''}${productLabel(p)} <span class="sub" style="display:inline;color:var(--text2)">(${fmtUSD(p.priceUSD)})</span></label>
         <input data-sp="${p.id}" class="ltr" style="flex:none;width:90px" inputmode="decimal" value="${c.special?.[p.id] || ''}" placeholder="—"><span class="suffix">$</span></div>`)}</div>
         <p class="section-f">اترك الخانة فارغة ليُستعمل السعر العام.</p>` : ''}`,
     mount: a => isNew && setTimeout(() => a.el.querySelector('input').focus(), 350),

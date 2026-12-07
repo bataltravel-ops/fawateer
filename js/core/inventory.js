@@ -1,3 +1,4 @@
+import { productLabel, sortProducts } from './brands.js';
 import { usd2 } from './money.js';
 import { totalsUSD } from './invoice.js';
 
@@ -50,11 +51,11 @@ export function dayReport(state, day) {
     (rows[e.productId] ||= blankRow())[e.field] += e.qty;
   }
   const out = [];
-  for (const p of state.products) {
+  for (const p of sortProducts(state.products)) {
     const o = opening[p.id] || { good: 0, damaged: 0 };
     const r = rows[p.id];
     if (!r && !o.good && !o.damaged) continue;
-    const row = { productId: p.id, name: p.name, unit: p.unit, opening: { ...o }, ...(r || blankRow()) };
+    const row = { productId: p.id, name: productLabel(p), brand: (p.brand || '').trim() || 'أخرى', unit: p.unit, opening: { ...o }, ...(r || blankRow()) };
     const exp = { ...o };
     for (const [field, qty] of Object.entries(r || {})) apply({ x: exp }, { productId: 'x', field, qty });
     row.expected = exp;

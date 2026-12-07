@@ -3,6 +3,7 @@ import { voidInvoice } from '../core/state.js';
 import { totalsUSD, totalsSYP } from '../core/invoice.js';
 import { fmtUSD, fmtSYP, usd2 } from '../core/money.js';
 import { printOrShare } from './print-flow.js';
+import { groupLines } from '../core/brands.js';
 
 let q = '';
 function invoices() {
@@ -40,7 +41,9 @@ function invView(id) {
         ${inv.voided ? h`<div style="margin-top:8px"><span class="pill red">ملغاة${inv.voidReason ? ' · ' + inv.voidReason : ''}</span></div>` : ''}</div>
       <div class="btn-row"><button class="btn" data-print>طباعة</button><button class="btn secondary" data-preview>عرض / مشاركة</button></div>
       <p class="section-h">المواد</p>
-      <div class="group">${inv.lines.map((l, i) => line(l, s.lines[i]))}</div>
+      ${(() => { const gs = groupLines(inv.lines.map((l, i) => ({ ...l, _s: s.lines[i] })));
+        return gs.length > 1 ? gs.map(g => h`<p class="section-h" style="font-weight:600;color:var(--text)">${g.brand}</p><div class="group">${g.lines.map(l => line(l, l._s))}</div>`)
+          : h`<div class="group">${inv.lines.map((l, i) => line(l, s.lines[i]))}</div>`; })()}
       ${inv.returns?.length ? h`<p class="section-h">مرتجع</p><div class="group">${inv.returns.map((l, i) => line(l, s.returnLines[i], '-'))}</div>` : ''}
       ${inv.note ? h`<p class="section-h">ملاحظات</p><div class="group"><div class="row"><span class="grow" style="white-space:pre-wrap">${inv.note}</span></div></div>` : ''}
       <p class="section-h">الحساب</p>

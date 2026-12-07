@@ -1,3 +1,4 @@
+import { groupLines } from './core/brands.js';
 // Draws receipts on a 384px-wide canvas (58mm paper at 203 dpi). Text is drawn as pixels so Arabic prints correctly.
 import { totalsUSD, totalsSYP } from './core/invoice.js';
 import { statement } from './core/ledger.js';
@@ -130,7 +131,14 @@ export function drawInvoice(inv, st, currency) {
     p.right(l.name, 22, true); p.left(sign + money(l.totalSYP), 22, true); p.nl(28);
     p.right(`${l.qty} ${l.unit || ''} × ${money(l.priceSYP)}`, 18); p.nl(28);
   };
-  lines.forEach(l => item(l));
+  const groups = groupLines(lines);
+  if (groups.length > 1) groups.forEach((g, i) => {
+    if (i) p.dots();
+    p.center(`— ${g.brand} —`, 23, true); p.nl(32);
+    g.lines.forEach(l => item(l));
+    p.pair(`مجموع ${g.brand}`, money(g.lines.reduce((a, l) => a + l.totalSYP, 0)), 19, false, isSYP ? 'ل.س' : ''); 
+  });
+  else lines.forEach(l => item(l));
   if (rets.length) { p.dots(); p.right('مرتجع:', 20, true); p.nl(28); rets.forEach(l => item(l, '-')); }
   p.dash();
   const cur = isSYP ? 'ل.س' : '';

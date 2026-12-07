@@ -5,10 +5,11 @@ import { balances } from '../core/ledger.js';
 import { fmtUSD, fmtSYP, toSYP, usd2 } from '../core/money.js';
 import { balBadge, editCustomer, debtText } from './customers.js';
 import { printOrShare } from './print-flow.js';
+import { productLabel, shortLabel, brandList, groupProducts, sortProducts } from '../core/brands.js';
 
 const KEY = 'invoiceDraft';
 let draft = JSON.parse(localStorage.getItem(KEY) || 'null') || blank();
-let filter = '', showReturns = false;
+let filter = '', showReturns = false, brandTab = 'all';
 function blank() { return { customerId: undefined, qty: {}, ret: {}, retPrice: {}, discountPct: null, note: '' }; }
 function saveDraft() { localStorage.setItem(KEY, JSON.stringify(draft)); }
 
@@ -21,7 +22,7 @@ function buildInvoice(st) {
   const cust = st.customers.find(c => c.id === draft.customerId) || null;
   const mk = (map, prices = {}) => Object.entries(map).filter(([, q]) => q > 0).map(([pid, qty]) => {
     const p = st.products.find(x => x.id === pid);
-    return p && { productId: pid, name: p.name, unit: p.unit, qty, priceUSD: prices[pid] > 0 ? prices[pid] : priceFor(p, cust) };
+    return p && { productId: pid, name: productLabel(p), ...(p.brand ? { brand: p.brand } : {}), unit: p.unit, qty, priceUSD: prices[pid] > 0 ? prices[pid] : priceFor(p, cust) };
   }).filter(Boolean);
   return {
     date: nowISO(), customerId: cust ? cust.id : null, rate: st.settings.rate, rounding: st.settings.rounding || 1,
@@ -39,18 +40,24 @@ function invoiceView() {
   const { rate, rounding } = st.settings;
   const cust = st.customers.find(c => c.id === draft.customerId);
   if (draft.customerId && !cust) draft.customerId = undefined;
-  const prods = st.products.filter(p => p.active !== false).sort((a, b) => a.name.localeCompare(b.name, 'ar'));
+  const prods = sortProducts(st.products.filter(p => p.active !== false));
+  const brands = brandList(prods);
+  if (brandTab !== 'all' && !brands.includes(brandTab)) brandTab = 'all';
+  const groups = groupProducts(prods).filter(g => brandTab === 'all' || g.brand === brandTab);
+  const many = brands.length > 1;
+  const brandQty = b => prods.filter(p => groupOf(p) === b).reduce((a, p) => a + (draft.qty[p.id] || 0), 0);
   const hasItems = Object.values(draft.qty).some(q => q > 0) || Object.values(draft.ret).some(q => q > 0);
   const prodRow = (p, kind) => {
     const price = priceFor(p, cust), special = price !== p.priceUSD;
     const q = (kind === 'ret' ? draft.ret : draft.qty)[p.id] || 0;
-    if (kind === 'ret') return h`<div class="row" data-name="${p.name}">
-      <span class="grow"><span class="title">${p.name}</span>
+    const label = productLabel(p), search = `${p.brand || ''} ${label}`;
+    if (kind === 'ret') return h`<div class="row" data-name="${search}">
+      <span class="grow"><span class="title">${label}</span>
       <span class="sub">السعر: <input data-retprice="${p.id}" class="ltr" inputmode="decimal" style="width:70px;border:0;border-bottom:1px solid var(--sep);background:none;color:var(--blue)" value="${draft.retPrice?.[p.id] || price}"> $</span></span>
       ${stepper(p.id, q, kind)}</div>`;
-    return h`<div class="row" data-name="${p.name}">
-      <span class="grow"><span class="title">${p.name}</span>
-      <span class="sub"><span class="num" style="${special ? 'color:var(--blue);font-weight:600' : ''}">${fmtUSD(price)}</span>${rate ? h` · <span class="num">${fmtSYP(toSYP(price, rate, rounding))}</span>` : ''}${p.unit ? ` · ${p.unit}` : ''}</span></span>
+    return h`<div class="row" data-name="${search}">
+      <span class="grow"><span class="title">${p.weight ? shortLabel(p) : label}</span>
+      <span class="sub"><span class="num" style="${special ? 'color:var(--blue);font-weight:600' : ''}">${fmtUSD(price)}</span>${rate ? h` · <span class="num">${fmtSYP(toSYP(price, rate, rounding))}</span>` : ''}${p.unit ? ` · ${p.unit}` : ''}${p.perCarton ? ` ${p.perCarton} قطعة` : ''}</span></span>
       ${stepper(p.id, q, kind)}</div>`;
   };
   const custLabel = draft.customerId === null ? 'عميل نقدي' : cust ? cust.name : null;
@@ -66,7 +73,11 @@ function invoiceView() {
       ${prods.length ? h`
         <p class="section-h">المواد</p>
         ${prods.length > 6 ? h`<div class="search">${raw(icons.search)}<input type="search" placeholder="بحث عن مادة" value="${filter}" data-filter></div>` : ''}
-        <div class="group" data-list="sale">${prods.map(p => prodRow(p, 'sale'))}</div>
+        ${many ? h`<div class="brand-tabs"><div class="segmented">${['all', ...brands].map(b => { const q = b === 'all' ? 0 : brandQty(b); return h`<button data-brandtab="${b}" class="${brandTab === b ? 'on' : ''}">${b === 'all' ? 'الكل' : b}${q ? h` <span class="num">(${q})</span>` : ''}</button>`; })}</div></div>` : ''}
+        <div data-list="sale">${groups.map(g => h`<div data-block>
+          ${many && brandTab === 'all' ? h`<p class="brand-h">${g.brand}</p>` : ''}
+          ${g.sizes.map(sz => h`<div data-block>${sz.weight ? h`<p class="section-h">${sz.weight}</p>` : many ? h`<p class="section-h"> </p>` : ''}
+            <div class="group">${sz.items.map(p => prodRow(p, 'sale'))}</div></div>`)}</div>`)}</div>
         <p class="section-h">خصم ومرتجع</p>
         <div class="group">
           <div class="field"><label>نسبة الخصم</label><input data-disc class="ltr" inputmode="decimal" value="${draft.discountPct ?? (cust?.discountPct || '')}" placeholder="0"><span class="suffix">%</span></div>
@@ -83,6 +94,7 @@ function invoiceView() {
       main.querySelector('[data-rate2]')?.addEventListener('click', async () => (await import('../app.js')).editRate());
       main.querySelector('[data-goprod]')?.addEventListener('click', () => go('products'));
       main.querySelector('[data-cust]').onclick = pickCustomer;
+      main.querySelectorAll('[data-brandtab]').forEach(b => b.onclick = () => { brandTab = b.dataset.brandtab; render(); });
       main.querySelector('[data-toggle-ret]')?.addEventListener('click', () => { showReturns = !showReturns; render(); });
       const disc = main.querySelector('[data-disc]');
       disc?.addEventListener('input', () => { draft.discountPct = disc.value.trim() === '' ? null : Math.min(100, Math.max(0, num(disc.value))); saveDraft(); refresh(main); });
@@ -118,7 +130,12 @@ function invoiceView() {
 
 function applyFilter(main) {
   main.querySelectorAll('[data-list=sale] [data-name]').forEach(r => { r.style.display = !filter || r.dataset.name.includes(filter) ? '' : 'none'; });
+  // hide headings whose products are all filtered out (inner blocks first)
+  [...main.querySelectorAll('[data-list=sale] [data-block]')].reverse().forEach(b => {
+    b.style.display = [...b.querySelectorAll('[data-name]')].some(r => r.style.display !== 'none') ? '' : 'none';
+  });
 }
+const groupOf = p => (p.brand || '').trim() || 'أخرى';
 
 function refresh(main) {
   const st = store.get();

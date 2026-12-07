@@ -1,5 +1,6 @@
 import { h, raw, route, store, today, render, fmtDate, toast } from '../app.js';
 import { totalsUSD } from '../core/invoice.js';
+import { brandSales } from '../core/brands.js';
 import { dayReport, daySales } from '../core/inventory.js';
 import { fmtUSD, fmtSYP } from '../core/money.js';
 
@@ -9,6 +10,8 @@ function reports() {
   if (!day || pickedOn !== today()) { day = today(); pickedOn = today(); }
   const s = daySales(st, day);
   const rows = dayReport(st, day);
+  const bs = brandSales(st, day);
+  const multi = new Set(rows.map(r => r.brand)).size > 1;
   const z = v => v ? v : '';
   return {
     title: 'التقارير',
@@ -22,12 +25,13 @@ function reports() {
       <div class="cards" style="grid-template-columns:1fr;margin-top:10px">
         <div class="card"><div class="k">مجموع النقد الذي يجب أن يكون معك اليوم</div><div class="v">${fmtUSD(s.cashUSD + s.paymentsUSD)}</div><div class="v2">${fmtSYP(s.cashSYP + s.paymentsSYP)}</div></div>
       </div>
+      ${bs.length > 1 ? h`<p class="section-h">المبيعات حسب الماركة</p><div class="cards">${bs.map(b => h`<div class="card"><div class="k">${b.brand}</div><div class="v">${fmtUSD(b.usd)}</div><div class="v2">${b.qty} ${b.unit || 'وحدة'}</div></div>`)}</div>` : ''}
       <p class="section-h">تقارير PDF للمحاسب</p>
       <div class="btn-row"><button class="btn" data-pdf-day>تقرير هذا اليوم</button><button class="btn secondary" data-pdf-bal>أرصدة العملاء</button></div>
       <p class="section-h">جرد البضاعة لهذا اليوم</p>
       ${rows.length ? h`<div class="group scroll-x"><table class="tbl wide"><thead><tr>
           <th>المادة</th><th>أول اليوم</th><th>تحميل</th><th>مبيع</th><th>هدايا</th><th>تبديل</th><th>تالف</th><th>تفريغ</th><th>فرق الجرد</th><th>المتوقع</th><th>تالف بالسيارة</th></tr></thead><tbody>
-        ${rows.map(r => h`<tr><td>${r.name}</td><td>${r.opening.good}</td><td>${z(r.load)}</td><td>${z(r.sold)}</td><td>${z(r.gift)}</td><td>${z(r.exchange)}</td><td>${z(r.damage)}</td><td>${z(r.unloadGood)}</td><td class="${r.adjust < 0 ? 'neg' : ''}">${r.adjust ? (r.adjust > 0 ? '+' : '') + r.adjust : ''}</td>
+        ${rows.map((r, i) => h`${multi && r.brand !== rows[i - 1]?.brand ? h`<tr class="brand-row"><td>${r.brand}</td><td colspan="10"></td></tr>` : ''}<tr><td>${r.name}</td><td>${r.opening.good}</td><td>${z(r.load)}</td><td>${z(r.sold)}</td><td>${z(r.gift)}</td><td>${z(r.exchange)}</td><td>${z(r.damage)}</td><td>${z(r.unloadGood)}</td><td class="${r.adjust < 0 ? 'neg' : ''}">${r.adjust ? (r.adjust > 0 ? '+' : '') + r.adjust : ''}</td>
           <td class="${r.expected.good < 0 ? 'neg' : ''}"><b>${r.expected.good}</b></td><td class="dmg">${z(r.expected.damaged)}</td></tr>`)}
       </tbody></table></div>
       <p class="section-f">المتوقع = أول اليوم + التحميل − المبيع − الهدايا − التبديل − التالف − التفريغ${rows.some(r => r.adjust) ? ' ± تصحيح الجرد' : ''}. المرتجع من الفواتير يُضاف إلى "تالف بالسيارة".</p>`

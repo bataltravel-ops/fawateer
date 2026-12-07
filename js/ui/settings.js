@@ -1,4 +1,5 @@
 import { h, raw, route, store, toast, icons, num, go, confirmSheet } from '../app.js';
+import { productLabel } from '../core/brands.js';
 import { setSettings } from '../core/state.js';
 import * as db from '../db.js';
 import * as printer from '../printer.js';
@@ -29,7 +30,7 @@ async function previewSample() {
   const st = store.get();
   const { printOrShare } = await import('./print-flow.js');
   const sample = { id: 'sample', no: st.settings.nextInvoiceNo, date: new Date().toISOString().slice(0, 16), customerId: null, rate: st.settings.rate || 1, rounding: st.settings.rounding || 1, discountPct: 0,
-    lines: (st.products.length ? st.products.slice(0, 4) : [{ id: 'x', name: 'مادة تجريبية', unit: 'قطعة', priceUSD: 1 }]).map(p => ({ productId: p.id, name: p.name, unit: p.unit, qty: 2, priceUSD: p.priceUSD })),
+    lines: (st.products.length ? st.products.slice(0, 4) : [{ id: 'x', name: 'مادة تجريبية', unit: 'قطعة', priceUSD: 1 }]).map(p => ({ productId: p.id, name: productLabel(p), brand: p.brand, unit: p.unit, qty: 2, priceUSD: p.priceUSD })),
     returns: [], paidUSD: 0, paidSYP: 0 };
   printOrShare({ invoice: sample, previewOnly: true });
 }
