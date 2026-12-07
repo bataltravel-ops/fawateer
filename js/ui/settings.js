@@ -1,6 +1,6 @@
-import { h, raw, route, store, toast, icons, num, go, confirmSheet } from '../app.js';
+import { h, raw, route, store, toast, icons, num, go, confirmSheet, sheet } from '../app.js';
 import { productLabel } from '../core/brands.js';
-import { setSettings } from '../core/state.js';
+import { setSettings, clearTrialData } from '../core/state.js';
 import * as db from '../db.js';
 import * as printer from '../printer.js';
 import * as sync from '../sync.js';
@@ -105,7 +105,7 @@ function settings() {
         if (k === 'rate') v = num(v);
         if (k === 'rounding') v = Number(v);
         if (k === 'logoStrength') { store.set(st => setSettings(st, { logoStrength: v })); toast('تم الحفظ'); return; }
-        if (k === 'nextInvoiceNo') { v = Math.max(1, Math.floor(num(v))); }
+        if (k === 'nextInvoiceNo') { v = Math.max(1, Math.floor(num(v))); store.set(st => setSettings(st, { nextInvoiceNo: v, noSetU: Date.now() })); toast('تم الحفظ'); return; }
         store.set(st => setSettings(st, { [k]: v }), { render: k === 'rate' });
         toast('تم الحفظ');
       }));
@@ -134,8 +134,42 @@ function backup() {
       <button class="btn" data-export>حفظ نسخة احتياطية</button>
       <p class="section-h">استرجاع</p>
       <div class="group"><label class="row action">استرجاع من ملف<input type="file" accept=".json,application/json" hidden data-import></label></div>
-      <p class="section-f">الاسترجاع يستبدل كل البيانات الحالية بمحتوى الملف.</p>`,
+      <p class="section-f">الاسترجاع يستبدل كل البيانات الحالية بمحتوى الملف.</p>
+      <p class="section-h">بدء العمل الحقيقي</p>
+      <div class="group"><button class="row danger" data-clear-trial>حذف بيانات التجربة</button></div>
+      <p class="section-f">يحذف كل الفواتير والدفعات وحركات السيارة (الحمولة والتالف والمرتجع والهدايا والجرد). يبقى العملاء والمواد والإعدادات كما هي.</p>`,
     async mount(main) {
+      main.querySelector('[data-clear-trial]').onclick = () => {
+        const st = store.get();
+        const nos = st.invoices.map(i => i.no);
+        const startNo = nos.length ? Math.min(...nos) : st.settings.nextInvoiceNo;
+        sheet({
+          title: 'حذف بيانات التجربة', doneLabel: 'حذف',
+          html: h`<p class="section-h">سيُحذف</p><div class="group">
+              <div class="row"><span class="grow">الفواتير</span><span class="val num">${st.invoices.length}</span></div>
+              <div class="row"><span class="grow">الدفعات</span><span class="val num">${st.payments.length}</span></div>
+              <div class="row"><span class="grow">حركات السيارة (حمولة، تالف، هدايا، تبديل، جرد، تفريغ)</span><span class="val num">${st.moves.length}</span></div></div>
+            <p class="section-h">يبقى كما هو</p><div class="group">
+              <div class="row"><span class="grow">العملاء (مع ديونهم السابقة وأسعارهم الخاصة)</span><span class="val num">${st.customers.length}</span></div>
+              <div class="row"><span class="grow">المواد</span><span class="val num">${st.products.length}</span></div></div>
+            <p class="section-h">رقم أول فاتورة حقيقية</p>
+            <div class="group"><div class="field"><label>يبدأ الترقيم من</label><input data-no class="ltr" inputmode="numeric" value="${startNo}"></div></div>
+            <p class="section-f">بعد الحذف تصبح السيارة فارغة، فسجّل حمولة اليوم من جديد. الحذف يصل إلى الهاتف الثاني عبر المزامنة، ولا يمكن التراجع عنه، لذلك احفظ نسخة احتياطية قبله إن أردت.</p>
+            <p class="section-h">للتأكيد اكتب كلمة: حذف</p>
+            <div class="group"><div class="field"><input data-confirm placeholder="حذف"></div></div>`,
+          async done(a) {
+            if (a.el.querySelector('[data-confirm]').value.trim() !== 'حذف') { toast('اكتب كلمة "حذف" للتأكيد', true); return false; }
+            const no = Math.max(1, Math.floor(num(a.el.querySelector('[data-no]').value)));
+            store.set(s => clearTrialData(s, { nextInvoiceNo: no }));
+            localStorage.removeItem('invoiceDraft');
+            toast('تم حذف بيانات التجربة ✓');
+            // send the deletion to the data folder now, then reload so every screen starts clean
+            try { await sync.syncNow(); await sync.syncNow(); } catch { /* sync retries on next start */ }
+            await db.save(store.get());
+            setTimeout(() => location.reload(), 800);
+          },
+        });
+      };
       main.querySelector('[data-export]').onclick = async () => {
         if (await db.exportFile(store.get())) {
           localStorage.setItem('lastBackup', new Date().toLocaleString('en-GB').slice(0, 17));

@@ -21,7 +21,10 @@ export async function syncOnce(state, api, mem, tries = 3) {
       mem.shas[name] = sha; mem.hashes[name] = hash(text);
     }
     try {
-      for (const [name, part] of Object.entries(partition(state))) {
+      const parts = partition(state);
+      // a month whose records were all removed is written back empty
+      for (const name of Object.keys(remote)) if (!parts[name] && /^\d{4}-\d{2}\.json$/.test(name)) parts[name] = { invoices: [], payments: [], moves: [] };
+      for (const [name, part] of Object.entries(parts)) {
         const text = JSON.stringify(part);
         const h = hash(text);
         if (mem.hashes[name] === h) continue;

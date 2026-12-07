@@ -63,6 +63,38 @@ assert.deepEqual((await getState(A)).customers.map(c => c.name), ['محل الس
 await A.screenshot({ path: SHOTS + '18-sync.png' });
 await A.goto(APP + '#/customers'); await A.waitForTimeout(300);
 await A.screenshot({ path: SHOTS + '19-synced-customers.png' });
+
+// trial data on phone A reaches B; then A deletes trial data and B loses it too
+await A.evaluate(async () => {
+  const { store } = await import('/js/app.js'); const st = await import('/js/core/state.js');
+  store.set(s => st.setSettings(s, { rate: 110, nextInvoiceNo: 300 }));
+  const s0 = store.get();
+  store.set(s => st.addMoves(s, [{ date: '2026-12-05T08:00:00', type: 'load', productId: s0.products[0].id, qty: 40 }]));
+  store.set(s => st.addInvoice(s, { date: '2026-12-05T09:00:00', customerId: s0.customers[0].id, rate: 110, discountPct: 0,
+    lines: [{ productId: s0.products[0].id, name: 'برغر', qty: 3, priceUSD: 1.85 }], returns: [], paidUSD: 0, paidSYP: 0 }).state);
+});
+await A.waitForTimeout(4500);
+await B.goto(APP + '#/sync'); await B.click('[data-now]'); await B.waitForTimeout(1500);
+let sb = await getState(B);
+assert.deepEqual([sb.invoices.length, sb.moves.length], [1, 1], 'B has the trial data');
+await A.goto(APP + '#/backup'); await A.waitForTimeout(300);
+await A.click('[data-clear-trial]'); await A.waitForTimeout(400);
+assert.equal(await A.inputValue('.sheet.show [data-no]'), '300', 'start number = first trial invoice');
+await A.screenshot({ path: SHOTS + '20-clear-trial.png' });
+await A.click('.sheet.show [data-x=done]'); await A.waitForTimeout(400);
+assert.match(await A.locator('.toast').textContent(), /للتأكيد/, 'needs the confirm word');
+await A.fill('.sheet.show [data-confirm]', 'حذف');
+await A.click('.sheet.show [data-x=done]');
+await A.waitForTimeout(3500); await A.waitForSelector('.tabbar a');
+const sa = await getState(A);
+assert.deepEqual([sa.invoices.length, sa.payments.length, sa.moves.length, sa.products.length, sa.customers.length], [0, 0, 0, 1, 1]);
+assert.equal(sa.settings.nextInvoiceNo, 300);
+assert.deepEqual(JSON.parse(files['2026-12.json'].text), { invoices: [], payments: [], moves: [] });
+await B.goto(APP + '#/sync'); await B.click('[data-now]'); await B.waitForTimeout(1500);
+sb = await getState(B);
+assert.deepEqual([sb.invoices.length, sb.moves.length, sb.products.length, sb.customers.length], [0, 0, 1, 1], 'B lost the trial data, kept the rest');
+assert.equal(sb.settings.nextInvoiceNo, 300, 'B numbers from the new start');
+
 assert.deepEqual([...A.errors, ...B.errors], []);
 await browser.close();
 console.log('SYNC E2E OK');

@@ -58,3 +58,15 @@ export function upsert(state, coll, item) {
 export function setSettings(state, patch) {
   return { ...state, settings: { ...state.settings, ...patch, u: now() } };
 }
+
+// Start real work: remove all invoices, payments and car moves (trial data), keep customers, products and settings.
+// Tombstones make the other phone and the data folder drop them too.
+export function clearTrialData(state, { nextInvoiceNo } = {}) {
+  const t = now();
+  const gone = ['invoices', 'payments', 'moves'].flatMap(coll => state[coll].map(r => ({ id: r.id, coll, u: t })));
+  return {
+    ...state, invoices: [], payments: [], moves: [],
+    deleted: [...(state.deleted || []), ...gone],
+    settings: { ...state.settings, ...(nextInvoiceNo ? { nextInvoiceNo, noSetU: t } : {}), u: t },
+  };
+}

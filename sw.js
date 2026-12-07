@@ -1,4 +1,4 @@
-const CACHE = 'fawateer-v8'; // bump on every release so all files update together
+const CACHE = 'fawateer-v9'; // bump on every release so all files update together
 const FILES = ['./', 'index.html', 'css/app.css', 'manifest.webmanifest', 'icon.svg', 'icon-180.png', 'icon-192.png', 'icon-512.png',
   'js/app.js', 'js/db.js', 'js/icons.js', 'js/printer.js', 'js/receipt.js',
   'js/core/money.js', 'js/core/invoice.js', 'js/core/ledger.js', 'js/core/inventory.js', 'js/core/state.js', 'js/core/escpos.js', 'js/core/merge.js', 'js/core/watermark.js', 'js/core/syncengine.js', 'js/core/undo.js', 'js/core/brands.js', 'js/core/pdf.js', 'js/report-pdf.js', 'js/sync.js',

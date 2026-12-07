@@ -22,7 +22,12 @@ export function mergeState(local, remote) {
   }
   if (remote.settings) {
     const newer = (remote.settings.u || 0) > (local.settings.u || 0) ? remote.settings : local.settings;
-    out.settings = { ...local.settings, ...newer, nextInvoiceNo: Math.max(local.settings.nextInvoiceNo || 1, remote.settings.nextInvoiceNo || 1) };
+    // the invoice number normally only grows; a number set by hand (noSetU) later than the other phone's wins
+    const ln = local.settings.noSetU || 0, rn = remote.settings.noSetU || 0;
+    const nextInvoiceNo = ln === rn ? Math.max(local.settings.nextInvoiceNo || 1, remote.settings.nextInvoiceNo || 1)
+      : (ln > rn ? local.settings.nextInvoiceNo : remote.settings.nextInvoiceNo) || 1;
+    out.settings = { ...local.settings, ...newer, nextInvoiceNo, noSetU: Math.max(ln, rn) || undefined };
+    if (!out.settings.noSetU) delete out.settings.noSetU;
   }
   const maxNo = out.invoices.reduce((m, i) => Math.max(m, i.no || 0), 0);
   if (maxNo + 1 > out.settings.nextInvoiceNo) out.settings = { ...out.settings, nextInvoiceNo: maxNo + 1 };
