@@ -13,6 +13,35 @@ export const SPEEDS = { safe: [20, 4], normal: [100, 4], fast: [180, 0] };
 export const getSpeed = () => localStorage.getItem('printerSpeed') || 'normal';
 export const setSpeed = v => localStorage.setItem('printerSpeed', v);
 
+// how to print on this phone: 'bluetooth' (direct) or 'share' (send the receipt image to a printing app)
+export const getMode = () => localStorage.getItem('printMode') || 'bluetooth';
+export const setMode = v => localStorage.setItem('printMode', v);
+
+// all copies on one tall image with a cut line between them, so a helper app prints them in one go
+export function joinCanvases(canvases) {
+  if (canvases.length < 2) return canvases[0];
+  const w = Math.max(...canvases.map(c => c.width)), gap = Math.round(w / 8);
+  const out = document.createElement('canvas');
+  out.width = w; out.height = canvases.reduce((a, c) => a + c.height, 0) + gap * (canvases.length - 1);
+  const x = out.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, w, out.height);
+  let y = 0;
+  canvases.forEach((c, i) => {
+    x.drawImage(c, 0, y); y += c.height;
+    if (i < canvases.length - 1) { x.fillStyle = '#000'; for (let k = 0; k < w; k += 16) x.fillRect(k, y + gap / 2, 8, 2); y += gap; }
+  });
+  return out;
+}
+
+// open the phone's share window with the receipt as one image; false when the browser refused
+export async function shareJoined(canvases, baseName) {
+  const c = joinCanvases(canvases);
+  const blob = await new Promise(r => c.toBlob(r, 'image/png'));
+  const files = [new File([blob], `${baseName}.png`, { type: 'image/png' })];
+  if (!navigator.canShare?.({ files })) return false;
+  try { await navigator.share({ files }); return true; }
+  catch (e) { return e.name === 'AbortError'; }
+}
+
 export const isSupported = () => !!navigator.bluetooth?.requestDevice;
 export const deviceName = () => device?.name || localStorage.getItem('printerName') || '';
 

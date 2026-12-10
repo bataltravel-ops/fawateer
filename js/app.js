@@ -5,7 +5,7 @@ import { mergeState } from './core/merge.js';
 import { undoOps, applyUndo } from './core/undo.js';
 import * as sync from './sync.js';
 
-export const VERSION = 13; // keep equal to the number in sw.js CACHE
+export const VERSION = 14; // keep equal to the number in sw.js CACHE
 
 // ---------- HTML helper ----------
 class Raw { constructor(s) { this.s = s; } toString() { return this.s; } }

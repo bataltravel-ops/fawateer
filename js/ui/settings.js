@@ -1,4 +1,4 @@
-import { h, raw, route, store, toast, icons, num, go, confirmSheet, sheet, VERSION } from '../app.js';
+import { h, raw, route, store, toast, icons, num, go, confirmSheet, sheet, VERSION, render } from '../app.js';
 import { productLabel } from '../core/brands.js';
 import { setSettings, clearTrialData } from '../core/state.js';
 import * as db from '../db.js';
@@ -203,6 +203,9 @@ function printerView() {
     html: h`<div class="group">
         <div class="row"><span class="grow">الاتصال بالبلوتوث</span><span class="val">${ok ? 'مدعوم ✓' : 'غير مدعوم في هذا المتصفح'}</span></div>
         <div class="row"><span class="grow">الطابعة</span><span class="val" data-name>${printer.deviceName() || 'غير متصلة'}</span></div>
+        <div class="field"><label>طريقة الطباعة</label><select data-mode>
+          ${[['bluetooth', 'مباشرة بالبلوتوث'], ['share', 'عبر تطبيق مساعد']].map(([v, t]) => h`<option value="${v}" ${printer.getMode() === v ? 'selected' : ''}>${t}</option>`)}
+        </select></div>
         <div class="field"><label>عرض الورق</label><select data-paper>
           ${[[58, '58 ملم (صغيرة)'], [80, '80 ملم (كبيرة)']].map(([v, t]) => h`<option value="${v}" ${(store.get().settings.paperWidth || 58) === v ? 'selected' : ''}>${t}</option>`)}
         </select></div>
@@ -212,7 +215,10 @@ function printerView() {
       </div>
       <p class="section-f">جرّب "سريعة" مع صفحة التجربة. إن خرجت الطباعة ناقصة أو مشوّهة اختر "عادية" أو "بطيئة".</p>
       <pre data-diag hidden style="white-space:pre-wrap;direction:rtl;text-align:right;font:13px/1.5 ui-monospace,monospace;background:var(--cell);border:1px solid var(--red);color:var(--text);border-radius:12px;margin:12px 16px;padding:12px"></pre>
-      ${ok ? h`<button class="btn" data-connect>اختيار الطابعة</button><button class="btn secondary" data-test>طباعة صفحة تجربة</button>`
+      ${printer.getMode() === 'share' ? h`<button class="btn" data-helper-test>تجربة: إرسال صفحة إلى التطبيق المساعد</button>
+          <p class="section-f" style="font-size:15px;line-height:1.5">عند حفظ الفاتورة تفتح نافذة المشاركة ومعها الفاتورة كصورة واحدة (نسخة الليرة ثم نسخة الدولار، وبينهما خط للقص). اختر منها تطبيق الطباعة، مثل <b>BR RawPrinter</b>، ثم اطبع.<br><br>هذا الوضع يعمل من Safari أيضاً، ولا يحتاج Bluefy.</p>`
+        : ok ? h`<button class="btn" data-connect>اختيار الطابعة</button><button class="btn secondary" data-test>طباعة صفحة تجربة</button>
+          <p class="section-f">إن لم تظهر طابعتك في القائمة، اختر "عبر تطبيق مساعد" من طريقة الطباعة في الأعلى.</p>`
            : h`<p class="section-f" style="font-size:15px;line-height:1.5">لطباعة الفواتير مباشرة على الآيفون افتح هذا التطبيق من داخل متصفح <b>Bluefy</b> (مجاني على App Store).<br><br>بدون ذلك يمكنك دائماً مشاركة الفاتورة كصورة وطباعتها من تطبيق الطابعة.</p>`}
       <p class="section-h">مواصفات الطابعة المناسبة</p>
       <div class="group">
@@ -222,6 +228,11 @@ function printerView() {
         <div class="row"><span class="grow">مثال</span><span class="val">GOOJPRT PT-210 (MPT-II)</span></div>
       </div>`,
     mount(main) {
+      main.querySelector('[data-helper-test]')?.addEventListener('click', async () => {
+        const { drawTest } = await import('../receipt.js');
+        if (!await printer.shareJoined([drawTest(store.get())], 'test')) toast('تعذّر فتح نافذة المشاركة', true);
+      });
+      main.querySelector('[data-mode]').onchange = e => { printer.setMode(e.target.value); toast('تم الحفظ'); render(); };
       main.querySelector('[data-paper]').onchange = e => { store.set(st => setSettings(st, { paperWidth: Number(e.target.value) }), { render: false }); toast('تم الحفظ. اطبع صفحة تجربة للتأكد'); };
       main.querySelector('[data-speed]').onchange = e => { printer.setSpeed(e.target.value); toast('تم الحفظ'); };
       main.querySelector('[data-connect]')?.addEventListener('click', async () => {
