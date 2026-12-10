@@ -48,7 +48,8 @@ function pen(s = {}) {
   x.scale(k, k);
   x.fillStyle = '#000'; x.textBaseline = 'top';
   let y = 8;
-  const font = (size, bold) => { x.font = `${bold ? 700 : 500} ${size}px ${FONT}`; };
+  // lighter weights: less black on the paper, gentler on the print head
+  const font = (size, bold) => { x.font = `${bold ? 600 : 400} ${size}px ${FONT}`; };
   const api = {
     // right-aligned Arabic text
     right(t, size = 22, bold = false) { font(size, bold); x.direction = 'rtl'; x.textAlign = 'right'; x.fillText(t, W - M, y); },
@@ -67,10 +68,8 @@ function pen(s = {}) {
     pair(label, value, size = 22, bold = false, cur = '') { api.right(label, size, bold); api.amount(value, cur, size, bold); api.nl(size + 8); },
     dash() { x.fillRect(M, y + 6, W - 2 * M, 2); y += 16; },
     dots() { for (let i = M; i < W - M; i += 8) x.fillRect(i, y + 6, 4, 2); y += 16; },
-    box(t, size = 22) {
-      font(size, true); x.direction = 'rtl'; x.textAlign = 'center';
-      x.fillRect(M, y, W - 2 * M, size + 14); x.fillStyle = '#fff'; x.fillText(t, W / 2, y + 7); x.fillStyle = '#000'; y += size + 22;
-    },
+    // title line: plain centered text (no black block, which is hard on the print head)
+    box(t, size = 22) { api.center(t, size, true); y += size + 14; },
     get y() { return y; },
     finish() {
       const out = document.createElement('canvas');
@@ -124,7 +123,6 @@ export function drawInvoice(inv, st, currency) {
   const cust = st.customers.find(c => c.id === inv.customerId);
   header(p, st);
   if (inv.voided) p.box('فاتورة ملغاة', 24);
-  p.box(isSYP ? 'فاتورة — بالليرة السورية' : 'فاتورة — بالدولار', 21);
   p.pair(`فاتورة رقم ${inv.no}`, fmtDate(inv.date), 21, true);
   p.right(`العميل: ${cust ? cust.name : 'عميل نقدي'}`, 21); p.nl(30);
   p.dash();
