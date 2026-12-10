@@ -211,6 +211,7 @@ function printerView() {
         </select></div>
       </div>
       <p class="section-f">جرّب "سريعة" مع صفحة التجربة. إن خرجت الطباعة ناقصة أو مشوّهة اختر "عادية" أو "بطيئة".</p>
+      <pre data-diag hidden style="white-space:pre-wrap;direction:rtl;text-align:right;font:13px/1.5 ui-monospace,monospace;background:var(--cell);border:1px solid var(--red);color:var(--text);border-radius:12px;margin:12px 16px;padding:12px"></pre>
       ${ok ? h`<button class="btn" data-connect>اختيار الطابعة</button><button class="btn secondary" data-test>طباعة صفحة تجربة</button>`
            : h`<p class="section-f" style="font-size:15px;line-height:1.5">لطباعة الفواتير مباشرة على الآيفون افتح هذا التطبيق من داخل متصفح <b>Bluefy</b> (مجاني على App Store).<br><br>بدون ذلك يمكنك دائماً مشاركة الفاتورة كصورة وطباعتها من تطبيق الطابعة.</p>`}
       <p class="section-h">مواصفات الطابعة المناسبة</p>
@@ -224,13 +225,22 @@ function printerView() {
       main.querySelector('[data-paper]').onchange = e => { store.set(st => setSettings(st, { paperWidth: Number(e.target.value) }), { render: false }); toast('تم الحفظ. اطبع صفحة تجربة للتأكد'); };
       main.querySelector('[data-speed]').onchange = e => { printer.setSpeed(e.target.value); toast('تم الحفظ'); };
       main.querySelector('[data-connect]')?.addEventListener('click', async () => {
+        const box = main.querySelector('[data-diag]'); box.hidden = true;
         try { await printer.connect(true); toast('تم الاتصال: ' + printer.deviceName()); main.querySelector('[data-name]').textContent = printer.deviceName(); }
-        catch (e) { toast(printer.errorText(e), true); }
+        catch (e) { showFail(e); }
       });
+      // on failure show the technical details so a screenshot tells exactly what went wrong
+      const showFail = e => {
+        toast(printer.errorText(e), true);
+        if (e?.name === 'NotFoundError' && printer.diag.step === 'choose') return;
+        const box = main.querySelector('[data-diag]');
+        box.textContent = printer.errorText(e) + '\n\n' + printer.diagText(); box.hidden = false;
+      };
       main.querySelector('[data-test]')?.addEventListener('click', async () => {
         const { drawTest } = await import('../receipt.js');
+        main.querySelector('[data-diag]').hidden = true;
         try { await printer.printCanvases([drawTest(store.get())]); toast('تمت الطباعة'); }
-        catch (e) { toast(printer.errorText(e), true); }
+        catch (e) { showFail(e); }
       });
     },
   };
