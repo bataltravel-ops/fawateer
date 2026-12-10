@@ -1,7 +1,7 @@
 // Web Bluetooth printing to 58mm BLE ESC/POS printers (works in the Bluefy browser on iPhone).
 import { toMono, rasterBands, receiptJob, chunk } from './core/escpos.js';
 
-const SERVICES = [0x18F0, '49535343-fe7d-4ae5-8fa9-9fafd205e455', 0xFF00, 0xFFE0, 'e7810a71-73ae-499d-8c15-faa9aef0c3f2'];
+const SERVICES = [0x18F0, '49535343-fe7d-4ae5-8fa9-9fafd205e455', 0xFF00, 0xFFE0, 'e7810a71-73ae-499d-8c15-faa9aef0c3f2', 0xFFF0, 0xAE30, 0xFFB0];
 let device = null, ch = null;
 // speed presets (bytes per write, ms pause): chosen in the printer page; never changed automatically
 export const SPEEDS = { safe: [20, 4], normal: [100, 4], fast: [180, 0] };

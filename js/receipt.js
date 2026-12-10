@@ -19,10 +19,10 @@ export function loadLogo(s) {
   });
 }
 
-function drawWatermark(ctx, height, s) {
+function drawWatermark(ctx, height, s, scale = 1) {
   if (!s.logo || logo.src !== s.logo || !logo.img) return;
   const img = logo.img;
-  const k = Math.min(260 / img.width, 260 / img.height, 1.5);
+  const k = Math.min(260 / img.width, 260 / img.height, 1.5) * scale;
   const w = Math.round(img.width * k), h = Math.round(img.height * k);
   const t = document.createElement('canvas'); t.width = w; t.height = h;
   const tc = t.getContext('2d'); tc.drawImage(img, 0, 0, w, h);
@@ -30,17 +30,22 @@ function drawWatermark(ctx, height, s) {
   const dots = tc.createImageData(w, h);
   for (let i = 0; i < mask.length; i++) if (mask[i]) dots.data[i * 4 + 3] = 255; // black dot, else transparent
   tc.clearRect(0, 0, w, h); tc.putImageData(dots, 0, 0);
-  ctx.drawImage(t, Math.round((W - w) / 2), Math.round((height - h) / 2));
+  ctx.drawImage(t, Math.round((W * scale - w) / 2), Math.round((height * scale - h) / 2));
 }
 
 const W = 384, M = 6;
 const FONT = '-apple-system, "SF Arabic", "Geeza Pro", Tahoma, Arial, sans-serif';
 
+// 58 mm paper = 384 dots; 80 mm paper = 576 dots. The layout is the same, drawn 1.5x larger on 80 mm.
+export const paperScale = s => (s?.paperWidth === 80 ? 1.5 : 1);
+
 function pen(s = {}) {
+  const k = paperScale(s);
   const c = document.createElement('canvas');
-  c.width = W; c.height = 12000;
+  c.width = W * k; c.height = 12000 * k;
   const x = c.getContext('2d');
-  x.fillStyle = '#fff'; x.fillRect(0, 0, W, c.height);
+  x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
+  x.scale(k, k);
   x.fillStyle = '#000'; x.textBaseline = 'top';
   let y = 8;
   const font = (size, bold) => { x.font = `${bold ? 700 : 500} ${size}px ${FONT}`; };
@@ -69,9 +74,10 @@ function pen(s = {}) {
     get y() { return y; },
     finish() {
       const out = document.createElement('canvas');
-      out.width = W; out.height = Math.ceil(y + 12);
-      const o = out.getContext('2d'); o.fillStyle = '#fff'; o.fillRect(0, 0, W, out.height);
-      drawWatermark(o, out.height, s);
+      const h = Math.ceil(y + 12);
+      out.width = W * k; out.height = Math.ceil(h * k);
+      const o = out.getContext('2d'); o.fillStyle = '#fff'; o.fillRect(0, 0, out.width, out.height);
+      drawWatermark(o, h, s, k); // dots drawn at printer resolution, not stretched
       o.globalCompositeOperation = 'multiply'; // text on top, the logo dots stay visible behind it
       o.drawImage(c, 0, 0);
       return out;

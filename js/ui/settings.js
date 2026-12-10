@@ -203,6 +203,9 @@ function printerView() {
     html: h`<div class="group">
         <div class="row"><span class="grow">الاتصال بالبلوتوث</span><span class="val">${ok ? 'مدعوم ✓' : 'غير مدعوم في هذا المتصفح'}</span></div>
         <div class="row"><span class="grow">الطابعة</span><span class="val" data-name>${printer.deviceName() || 'غير متصلة'}</span></div>
+        <div class="field"><label>عرض الورق</label><select data-paper>
+          ${[[58, '58 ملم (صغيرة)'], [80, '80 ملم (كبيرة)']].map(([v, t]) => h`<option value="${v}" ${(store.get().settings.paperWidth || 58) === v ? 'selected' : ''}>${t}</option>`)}
+        </select></div>
         <div class="field"><label>سرعة الطباعة</label><select data-speed>
           ${[['fast', 'سريعة'], ['normal', 'عادية'], ['safe', 'بطيئة (إذا خرجت الطباعة مشوّهة)']].map(([v, t]) => h`<option value="${v}" ${printer.getSpeed() === v ? 'selected' : ''}>${t}</option>`)}
         </select></div>
@@ -212,12 +215,13 @@ function printerView() {
            : h`<p class="section-f" style="font-size:15px;line-height:1.5">لطباعة الفواتير مباشرة على الآيفون افتح هذا التطبيق من داخل متصفح <b>Bluefy</b> (مجاني على App Store).<br><br>بدون ذلك يمكنك دائماً مشاركة الفاتورة كصورة وطباعتها من تطبيق الطابعة.</p>`}
       <p class="section-h">مواصفات الطابعة المناسبة</p>
       <div class="group">
-        <div class="row"><span class="grow">العرض</span><span class="val">58 ملم</span></div>
+        <div class="row"><span class="grow">العرض</span><span class="val">58 أو 80 ملم</span></div>
         <div class="row"><span class="grow">البلوتوث</span><span class="val">BLE / Bluetooth 4.0</span></div>
         <div class="row"><span class="grow">الأوامر</span><span class="val">ESC/POS</span></div>
         <div class="row"><span class="grow">مثال</span><span class="val">GOOJPRT PT-210 (MPT-II)</span></div>
       </div>`,
     mount(main) {
+      main.querySelector('[data-paper]').onchange = e => { store.set(st => setSettings(st, { paperWidth: Number(e.target.value) }), { render: false }); toast('تم الحفظ. اطبع صفحة تجربة للتأكد'); };
       main.querySelector('[data-speed]').onchange = e => { printer.setSpeed(e.target.value); toast('تم الحفظ'); };
       main.querySelector('[data-connect]')?.addEventListener('click', async () => {
         try { await printer.connect(true); toast('تم الاتصال: ' + printer.deviceName()); main.querySelector('[data-name]').textContent = printer.deviceName(); }
