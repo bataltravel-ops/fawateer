@@ -63,3 +63,30 @@ test('daySales cash and new debt', () => {
   assert.equal(r.cashSYP, 110);
   assert.equal(r.newDebtUSD, 4);
 });
+
+test('unload brings every product to 0, including stock that went below zero, and reports it', async () => {
+  const { unloadReport, lastUnload } = await import('../js/core/inventory.js');
+  let { s } = day1();
+  // p2 was sold without a recorded load: stock is -3
+  s = addMoves(s, [{ date: D1 + 'T13:00:00', type: 'gift', productId: 'p2', qty: 3 }]);
+  const mv = unloadAllMoves(s, D1 + 'T18:00:00', 'B1');
+  s = addMoves(s, mv);
+  const st = stockAt(s, D2 + 'T00:00:00');
+  assert.deepEqual(st.p1, { good: 0, damaged: 0 });
+  assert.deepEqual(st.p2, { good: 0, damaged: 0 });
+  const rep = unloadReport(s, lastUnload(s));
+  assert.deepEqual(rep.rows.map(r => [r.productId, r.good, r.damaged, r.short]).sort(), [['p1', 11, 4, 0], ['p2', 0, 0, 3]]);
+  assert.equal(rep.totals.good, 11); assert.equal(rep.totals.damaged, 4);
+  assert.equal(rep.totals.valueUSD, 22);
+  assert.equal(lastUnload(s).length, 3);
+});
+
+test('productEvents shows who bought and who returned one product on a day', async () => {
+  const { productEvents } = await import('../js/core/inventory.js');
+  const { s } = day1();
+  const r = productEvents(s, 'p1', D1);
+  assert.deepEqual(r.events.map(e => e.field), ['load', 'sold', 'returnsIn', 'gift', 'exchange', ...r.events.slice(5).map(e => e.field)]);
+  const c = r.customers.find(x => x.customerId === 'c1');
+  assert.equal(c.sold, 5); assert.equal(c.returnsIn, 1); assert.equal(c.exchange, 2); assert.equal(c.gift, 1);
+  assert.ok(r.events.find(e => e.field === 'sold').invoice.no);
+});

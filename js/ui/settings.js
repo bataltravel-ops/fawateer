@@ -173,7 +173,8 @@ function clearTrialSheet() {
           html: h`<p class="section-h">سيُحذف</p><div class="group">
               <div class="row"><span class="grow">الفواتير</span><span class="val num">${st.invoices.length}</span></div>
               <div class="row"><span class="grow">الدفعات</span><span class="val num">${st.payments.length}</span></div>
-              <div class="row"><span class="grow">حركات السيارة (حمولة، تالف، هدايا، تبديل، جرد، تفريغ)</span><span class="val num">${st.moves.length}</span></div></div>
+              <div class="row"><span class="grow">حركات السيارة (حمولة، تالف، هدايا، تبديل، جرد، تفريغ)</span><span class="val num">${st.moves.length}</span></div>
+              <div class="row"><span class="grow">المصاريف والدفعات للمستودع</span><span class="val num">${(st.expenses || []).length}</span></div></div>
             <p class="section-h">يبقى كما هو</p><div class="group">
               <div class="row"><span class="grow">العملاء (مع ديونهم السابقة وأسعارهم الخاصة)</span><span class="val num">${st.customers.length}</span></div>
               <div class="row"><span class="grow">المواد</span><span class="val num">${st.products.length}</span></div></div>

@@ -5,7 +5,7 @@ import { mergeState } from './core/merge.js';
 import { undoOps, applyUndo } from './core/undo.js';
 import * as sync from './sync.js';
 
-export const VERSION = 14; // keep equal to the number in sw.js CACHE
+export const VERSION = 15; // keep equal to the number in sw.js CACHE
 
 // ---------- HTML helper ----------
 class Raw { constructor(s) { this.s = s; } toString() { return this.s; } }
@@ -54,13 +54,13 @@ export const store = {
 
 // ---------- toast ----------
 let toastTimer;
-export function toast(msg, err = false) {
+export function toast(msg, err = false, ms = 2200) {
   let el = document.querySelector('.toast');
   if (!el) { el = document.createElement('div'); el.className = 'toast'; document.body.appendChild(el); }
   el.textContent = msg; el.classList.toggle('err', err);
   requestAnimationFrame(() => el.classList.add('show'));
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove('show'), 2200);
+  toastTimer = setTimeout(() => el.classList.remove('show'), ms);
 }
 
 // a toast with an undo button, kept for 6 seconds
@@ -208,7 +208,7 @@ window.addEventListener('unhandledrejection', e => toast('خطأ: ' + (e.reason?
 
 async function start() {
   state = await db.load();
-  const views = await Promise.all(['settings', 'products', 'customers', 'invoice', 'car', 'reports', 'invoices']
+  const views = await Promise.all(['settings', 'products', 'customers', 'invoice', 'car', 'reports', 'invoices', 'cash', 'analysis']
     .map(n => import(`./ui/${n}.js`).catch(e => { console.error(n, e); return null; })));
   views.forEach(m => m?.register?.());
   window.addEventListener('hashchange', render);
@@ -229,7 +229,8 @@ async function start() {
         document.activeElement.addEventListener('blur', () => render(), { once: true });
       } else render();
     },
-    warn: msg => toast(msg, true),
+    warn: (msg, ms) => toast(msg, true, ms),
+    note: (msg, ms) => toast(msg, false, ms),
   });
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     // when a new version takes over, reload once so the new screens appear right away

@@ -1,6 +1,6 @@
 // One sync round with the shared data folder: pull files that changed remotely, merge, push files that changed locally.
 // api: { list() -> {name: sha}, get(name) -> text, put(name, text, sha|null) -> newSha (throws {conflict:true} on stale sha) }
-import { mergeState, partition } from './merge.js';
+import { mergeState, partition, emptyMonth } from './merge.js';
 
 export const freshMem = () => ({ shas: {}, hashes: {} });
 
@@ -23,7 +23,7 @@ export async function syncOnce(state, api, mem, tries = 3) {
     try {
       const parts = partition(state);
       // a month whose records were all removed is written back empty
-      for (const name of Object.keys(remote)) if (!parts[name] && /^\d{4}-\d{2}\.json$/.test(name)) parts[name] = { invoices: [], payments: [], moves: [] };
+      for (const name of Object.keys(remote)) if (!parts[name] && /^\d{4}-\d{2}\.json$/.test(name)) parts[name] = emptyMonth();
       for (const [name, part] of Object.entries(parts)) {
         const text = JSON.stringify(part);
         const h = hash(text);

@@ -2,8 +2,9 @@ import { h, raw, route, store, toast, sheet, num, icons, go, fmtDate, nowISO, re
 import { productLabel, sortProducts } from '../core/brands.js';
 import { upsert, addPayment, voidPayment } from '../core/state.js';
 import { fmtUSD, fmtSYP, usd2, toSYP } from '../core/money.js';
-import { balances, statement, debtors, owes } from '../core/ledger.js';
+import { balances, statement, debtors, owes, paymentSplit, splitText } from '../core/ledger.js';
 import { printOrShare } from './print-flow.js';
+import { customerAnalysis } from '../core/analysis.js';
 
 // b = {usd, syp}
 export const balBadge = b => owes(b)
@@ -95,7 +96,8 @@ export function paymentSheet(customer) {
       const upd = () => {
         const usd = num(a.el.querySelector('[data-usd]').value), syp = num(a.el.querySelector('[data-syp]').value);
         const after = balances(addPayment(store.get(), { date: '9999', customerId: customer.id, usd, syp, rate }), customer.id);
-        a.el.querySelector('[data-left]').textContent = usd || syp ? `الدَّين بعد الدفعة: ${debtText(after)}` : '';
+        const split = paymentSplit(bal, { usd, syp, rate }).map(splitText);
+        a.el.querySelector('[data-left]').innerHTML = usd || syp ? [...split, `الدَّين بعد الدفعة: ${debtText(after)}`].map(t => h`<div>${t}</div>`).join('') : '';
       };
       a.el.querySelectorAll('input').forEach(i => i.addEventListener('input', upd));
       setTimeout(() => a.el.querySelector('[data-usd]').focus(), 350);
@@ -131,6 +133,7 @@ function customer(id) {
   if (!c) return { title: 'غير موجود', back: 'customers', tab: 'customers', html: '' };
   const rows = statement(s, id).reverse();
   const bal = balances(s, id);
+  const an = customerAnalysis(s, id).summary;
   const label = row => row.kind === 'opening' ? 'دَين سابق' : row.kind === 'invoice' ? `فاتورة #${row.ref.no}` : 'دفعة' + (row.ref.note ? ` · ${row.ref.note}` : '');
   return {
     title: c.name, back: 'customers', backLabel: 'العملاء', tab: 'customers',
@@ -141,6 +144,9 @@ function customer(id) {
         ${[c.phone, c.area, c.discountPct ? `خصم ${c.discountPct}%` : ''].filter(Boolean).length ? h`<div class="cap" style="margin-top:6px">${[c.phone, c.area, c.discountPct ? `خصم ${c.discountPct}%` : ''].filter(Boolean).join(' · ')}</div>` : ''}
       </div>
       <div class="btn-row"><button class="btn" data-new>فاتورة جديدة</button><button class="btn secondary" data-pay>تسجيل دفعة</button></div>
+      ${an.visits ? h`<div class="group"><a class="row" href="#/cust-an/${c.id}"><span class="grow"><span class="title">تحليل المبيعات والمرتجع</span>
+        <span class="sub">${an.visits} زيارة${an.enough ? ` · المرتجع ${Math.round(an.rate * 100)}%` : ''} · كمية مقترحة لكل مادة</span></span>
+        ${an.enough && an.rate >= 0.2 ? h`<span class="pill red">مرتجع عالٍ</span>` : an.enough && an.rate >= 0.05 ? h`<span class="pill orange">انتبه</span>` : ''}<span class="chev"></span></a></div>` : ''}
       <p class="section-h">كشف الحساب</p>
       ${rows.length ? h`<div class="group">${rows.map(row => h`
         <${row.kind === 'invoice' ? 'a' : row.kind === 'payment' ? 'button' : 'div'} class="row" ${row.kind === 'invoice' ? raw(`href="#/inv/${row.ref.id}"`) : row.kind === 'payment' ? raw(`data-payid="${row.ref.id}"`) : ''}>

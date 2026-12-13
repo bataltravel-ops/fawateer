@@ -187,3 +187,4 @@ input::-webkit-outer-spin-button, input::-webkit-inner-spin-button { -webkit-app
 .brand-tabs .segmented { margin-bottom: 6px; }
 .tbl tr.brand-row td { font-weight: 700; background: var(--fill); }
 .group:empty { display: none; }
+.tbl a.plink { color: var(--blue); text-decoration: none; }

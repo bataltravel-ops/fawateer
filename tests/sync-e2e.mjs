@@ -89,7 +89,7 @@ await A.waitForTimeout(3500); await A.waitForSelector('.tabbar a');
 const sa = await getState(A);
 assert.deepEqual([sa.invoices.length, sa.payments.length, sa.moves.length, sa.products.length, sa.customers.length], [0, 0, 0, 1, 1]);
 assert.equal(sa.settings.nextInvoiceNo, 300);
-assert.deepEqual(JSON.parse(files['2026-12.json'].text), { invoices: [], payments: [], moves: [] });
+assert.deepEqual(JSON.parse(files['2026-12.json'].text), { invoices: [], payments: [], moves: [], expenses: [] });
 await B.goto(APP + '#/sync'); await B.click('[data-now]'); await B.waitForTimeout(1500);
 sb = await getState(B);
 assert.deepEqual([sb.invoices.length, sb.moves.length, sb.products.length, sb.customers.length], [0, 0, 1, 1], 'B lost the trial data, kept the rest');

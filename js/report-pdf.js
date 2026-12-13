@@ -7,6 +7,7 @@ import { totalsUSD } from './core/invoice.js';
 import { fmtUSD, fmtSYP, usd2 } from './core/money.js';
 import { shareOrDownload } from './db.js';
 import { brandSales } from './core/brands.js';
+import { cashBook } from './core/cash.js';
 
 const W = 1240, H = 1754, M = 80;               // A4 at 150 dpi
 const FONT = '-apple-system, "SF Arabic", "Geeza Pro", Tahoma, Arial, sans-serif';
@@ -152,6 +153,14 @@ export function dailyPages(st, day) {
       { total: ['المجموع', fmtUSD(s.paymentsUSD), fmtSYP(s.paymentsSYP), ''] });
   } else d.note('لا توجد دفعات في هذا اليوم.');
 
+  const cb = cashBook(st, day);
+  if (cb.rows.some(r => r.kind === 'warehouse' || r.kind === 'expense')) {
+    d.section('المدفوع من النقد');
+    cashTable(d, cb.rows.filter(r => r.usd < 0 || r.syp < 0), false);
+    d.table([{ t: '', w: 4 }, { t: 'دولار', w: 2, num: true }, { t: 'ليرة سورية', w: 2.4, num: true }], [],
+      { total: ['المتبقي معك من نقد اليوم', fmtUSD(cb.totals.netUSD), fmtSYP(cb.totals.netSYP)] });
+  }
+
   const rows = dayReport(st, day);
   d.section('جرد البضاعة');
   if (rows.length) {
@@ -185,6 +194,37 @@ export function balancesPages(st) {
     d.note('"له" تعني رصيداً لصالح العميل.');
   } else d.note('لا توجد ديون على أي عميل.');
   return d.finish();
+}
+
+const hhmm = d => d.slice(11, 16);
+function cashTable(d, rows, withDay) {
+  const amt = (v, f) => v > 0 ? f(v) : '';
+  d.table([{ t: withDay ? 'التاريخ' : 'الوقت', w: withDay ? 2.4 : 1.5 }, { t: 'البيان', w: 4.6 }, { t: 'وارد $', w: 1.7, num: true }, { t: 'وارد ل.س', w: 2.1, num: true },
+    { t: 'صادر $', w: 1.7, num: true }, { t: 'صادر ل.س', w: 2.1, num: true }, { t: 'الرصيد $', w: 1.8, num: true }, { t: 'الرصيد ل.س', w: 2.2, num: true }],
+    rows.map(r => [withDay ? `${fmtDay(r.date.slice(0, 10))} ${hhmm(r.date)}` : hhmm(r.date), r.label, amt(r.usd, fmtUSD), amt(r.syp, fmtSYP),
+      r.usd < 0 ? { v: fmtUSD(-r.usd), color: RED } : '', r.syp < 0 ? { v: fmtSYP(-r.syp), color: RED } : '', fmtUSD(r.balUSD), fmtSYP(r.balSYP)]));
+}
+
+export function cashPages(st, from, to = from) {
+  const { rows, totals: t } = cashBook(st, from, to);
+  const d = doc(st, 'الحركة المالية', from === to ? `التاريخ: ${fmtDay(from)}` : `من ${fmtDay(from)} إلى ${fmtDay(to)}`);
+  d.boxes([
+    { k: 'المقبوض', v: fmtUSD(t.inUSD), v2: fmtSYP(t.inSYP) },
+    { k: 'المدفوع', v: fmtUSD(t.outUSD), v2: fmtSYP(t.outSYP), color: RED },
+    { k: 'الصافي (المتبقي معك)', v: fmtUSD(t.netUSD), v2: fmtSYP(t.netSYP) },
+  ]);
+  if (rows.length) {
+    cashTable(d, rows, from !== to);
+    d.table([{ t: 'الملخص', w: 4 }, { t: 'دولار', w: 2, num: true }, { t: 'ليرة سورية', w: 2.4, num: true }], [
+      ['المقبوض (فواتير ودفعات)', fmtUSD(t.inUSD), fmtSYP(t.inSYP)],
+      ['دفع للمستودع', fmtUSD(t.warehouseUSD), fmtSYP(t.warehouseSYP)],
+      ['مصاريف أخرى', fmtUSD(t.expenseUSD), fmtSYP(t.expenseSYP)],
+    ], { total: ['الصافي', fmtUSD(t.netUSD), fmtSYP(t.netSYP)] });
+  } else d.note('لا توجد حركة مالية في هذه الفترة.');
+  return d.finish();
+}
+export async function shareCash(st, from, to = from) {
+  await shareOrDownload(await toPdf(cashPages(st, from, to)), from === to ? `الحركة-المالية-${from}.pdf` : `الحركة-المالية-${from}-${to}.pdf`);
 }
 
 export async function shareDaily(st, day) { await shareOrDownload(await toPdf(dailyPages(st, day)), `تقرير-مبيعات-${day}.pdf`); }

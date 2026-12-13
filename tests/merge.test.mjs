@@ -56,3 +56,39 @@ test('duplicate valid invoice numbers are reported', () => {
   s.invoices = [{ id: 'a', no: 5 }, { id: 'b', no: 5 }, { id: 'c', no: 6 }, { id: 'd', no: 6, voided: true }];
   assert.deepEqual(duplicateInvoiceNos(s), [5]);
 });
+
+test('duplicate invoice numbers: the later invoice takes the next number and the rest follow', async () => {
+  const { renumberDuplicates } = await import('../js/core/merge.js');
+  const a = base(), b = base();
+  a.invoices = [
+    { id: 'a1', no: 22, date: '2026-12-10T19:35:00', lines: [], u: 1 },
+    { id: 'a2', no: 23, date: '2026-12-10T20:30:00', lines: [], u: 1 },
+  ];
+  b.invoices = [{ id: 'b1', no: 22, date: '2026-12-10T20:10:00', lines: [], u: 1 }];
+  const m1 = mergeState(a, b), m2 = mergeState(b, a);
+  const nos = s => Object.fromEntries(s.invoices.map(i => [i.id, i.no]));
+  assert.deepEqual(nos(m1), { a1: 22, a2: 24, b1: 23 });
+  assert.deepEqual(nos(m2), nos(m1));
+  assert.equal(m1.invoices.find(i => i.id === 'b1').renumberedFrom, 22);
+  assert.ok(m1.settings.nextInvoiceNo >= 25);
+  assert.deepEqual(duplicateInvoiceNos(m1), []);
+  // running again changes nothing
+  assert.equal(renumberDuplicates(m1.invoices), m1.invoices);
+  // the renumbered copy wins over the old one on the other phone
+  const back = mergeState(b, { invoices: m1.invoices });
+  assert.deepEqual(nos(back), nos(m1));
+});
+test('voided invoices keep their numbers and do not push others', async () => {
+  const { renumberDuplicates } = await import('../js/core/merge.js');
+  const inv = [
+    { id: 'x', no: 5, date: '2026-12-10T10:00:00', voided: true },
+    { id: 'y', no: 5, date: '2026-12-10T11:00:00' },
+  ];
+  assert.equal(renumberDuplicates(inv), inv);
+});
+test('renumbered() lists the changes for the notice', async () => {
+  const { renumbered } = await import('../js/core/merge.js');
+  const before = { invoices: [{ id: 'b1', no: 22 }] };
+  const after = { invoices: [{ id: 'b1', no: 23, renumberedFrom: 22, date: '2026-12-10T20:10:00' }] };
+  assert.deepEqual(renumbered(before, after), [{ from: 22, to: 23, date: '2026-12-10T20:10:00' }]);
+});

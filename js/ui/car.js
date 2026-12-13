@@ -1,6 +1,9 @@
-import { h, raw, route, store, toast, sheet, num, icons, nowISO, today, confirmSheet, fmtDate } from '../app.js';
+import { h, raw, route, store, toast, sheet, num, icons, nowISO, today, fmtDate } from '../app.js';
 import { addMoves, voidMove } from '../core/state.js';
-import { stockAt, unloadAllMoves, countAdjustMoves } from '../core/inventory.js';
+import { stockAt, unloadAllMoves, countAdjustMoves, unloadReport, lastUnload } from '../core/inventory.js';
+import { uid } from '../core/state.js';
+import { printOrShare } from './print-flow.js';
+import { drawUnload } from '../receipt.js';
 import { productLabel, sortProducts, brandList } from '../core/brands.js';
 
 const brandOf = p => (p.brand || '').trim() || 'أخرى';
@@ -31,7 +34,8 @@ function car() {
   const todayMoves = st.moves.filter(m => m.date.startsWith(today())).reverse();
   const pname = id => { const p = st.products.find(p => p.id === id); return p ? productLabel(p) : ''; };
   const cname = id => st.customers.find(c => c.id === id)?.name;
-  const mLabel = m => m.type === 'unload' ? (m.condition === 'damaged' ? 'تسليم تالف للمستودع' : 'تفريغ في المستودع') : m.type === 'adjust' ? 'تصحيح جرد' : ACTIONS[m.type]?.t;
+  const mLabel = m => m.type === 'unload' ? (m.condition === 'damaged' ? 'تسليم تالف للمستودع' : 'تفريغ في المستودع') : m.type === 'adjust' ? (m.reason === 'unload' ? 'تصحيح عند التفريغ' : 'تصحيح جرد') : ACTIONS[m.type]?.t;
+  const last = lastUnload(st);
   return {
     title: 'السيارة',
     html: h`<div class="tiles">${['load', 'damage', 'exchange', 'gift', 'count', 'unload'].map(tile)}</div>
@@ -41,11 +45,13 @@ function car() {
       </tbody></table></div>
       ${totalDamaged ? h`<p class="section-f">لديك ${totalDamaged} قطعة تالفة/منتهية يجب تسليمها للمستودع.</p>` : ''}`
       : h`<div class="empty"><div class="big">السيارة فارغة</div>سجّل حمولة اليوم من زر "تحميل من المستودع".</div>`}
+      ${last.length ? h`<div class="group" style="margin-top:12px"><button class="row action" data-last-unload>طباعة تقرير آخر تفريغ (${fmtDate(last[0].date)})</button></div>` : ''}
       ${todayMoves.length ? h`<p class="section-h">حركات اليوم</p><div class="group">${todayMoves.map(m => h`
         <button class="row ${m.voided ? 'voided' : ''}" data-move="${m.id}"><span class="grow"><span class="title">${mLabel(m)} · ${pname(m.productId)}</span><span class="sub">${fmtDate(m.date).slice(11)}${cname(m.customerId) ? ' · ' + cname(m.customerId) : ''}</span></span><span class="badge num">${m.type === 'load' || (m.type === 'adjust' && m.qty > 0) ? '+' : m.type === 'adjust' ? '' : '−'}${m.qty}</span></button>`)}</div>
       <p class="section-f">اضغط على أي حركة لإلغائها إن كانت خطأ.</p>` : ''}`,
     mount(main) {
       main.querySelectorAll('[data-act]').forEach(b => b.onclick = () => b.dataset.act === 'unload' ? unload() : moveSheet(b.dataset.act));
+      main.querySelector('[data-last-unload]')?.addEventListener('click', () => printUnload(lastUnload(store.get())));
       main.querySelectorAll('[data-move]').forEach(b => b.onclick = () => voidMoveSheet(st.moves.find(m => m.id === b.dataset.move), mLabel, pname));
     },
   };
@@ -63,15 +69,32 @@ function voidMoveSheet(m, mLabel, pname) {
   });
 }
 
-async function unload() {
+function printUnload(moves) {
+  return printOrShare({ draw: st => [drawUnload(unloadReport(st, moves), st)], name: 'unload-' + (moves[0]?.date || '').slice(0, 10), title: 'تقرير التفريغ' });
+}
+
+function unload() {
   const st = store.get();
-  const moves = unloadAllMoves(st, nowISO());
+  const date = nowISO();
+  const moves = unloadAllMoves(st, date, uid());
   if (!moves.length) { toast('السيارة فارغة'); return; }
-  const good = moves.filter(m => m.condition === 'good').reduce((a, m) => a + m.qty, 0);
-  const bad = moves.filter(m => m.condition === 'damaged').reduce((a, m) => a + m.qty, 0);
-  if (await confirmSheet('تفريغ السيارة في المستودع', `سيتم تسجيل تسليم ${good} قطعة صالحة${bad ? ` و ${bad} قطعة تالفة/منتهية` : ''} للمستودع، وتصبح السيارة فارغة.`, 'تفريغ السيارة', false)) {
-    store.set(s => addMoves(s, moves), { undo: 'تم تفريغ السيارة' });
-  }
+  const rep = unloadReport(st, moves);
+  const multi = new Set(rep.rows.map(r => r.brand)).size > 1;
+  sheet({
+    title: 'تفريغ السيارة في المستودع', doneLabel: 'تفريغ',
+    html: h`<p class="section-f" style="padding-top:0">هذه المواد تُسلَّم للمستودع، وبعدها تصبح السيارة فارغة (0 من جميع المواد).</p>
+      <div class="group"><table class="tbl"><thead><tr><th>المادة</th><th>صالح</th><th>تالف</th>${rep.totals.short ? h`<th>تصحيح</th>` : ''}</tr></thead><tbody>
+        ${rep.rows.map((r, i) => h`${multi && r.brand !== rep.rows[i - 1]?.brand ? h`<tr class="brand-row"><td colspan="4">${r.brand}</td></tr>` : ''}<tr><td>${r.name}</td><td><b>${r.good || ''}</b></td><td class="dmg">${r.damaged || ''}</td>${rep.totals.short ? h`<td>${r.short ? '+' + r.short : ''}</td>` : ''}</tr>`)}
+        <tr class="brand-row"><td>المجموع</td><td>${rep.totals.good}</td><td>${rep.totals.damaged}</td>${rep.totals.short ? h`<td>${rep.totals.short}</td>` : ''}</tr>
+      </tbody></table></div>
+      ${rep.totals.short ? h`<p class="section-f">"تصحيح" = مواد بيعت أكثر مما سُجّل في التحميل، فيُصحَّح رصيدها إلى 0.</p>` : ''}
+      <div class="group" style="margin-top:16px"><label class="row"><span class="grow">طباعة تقرير التفريغ</span><input type="checkbox" data-print checked style="width:22px;height:22px"></label></div>`,
+    done(a) {
+      const print = a.el.querySelector('[data-print]').checked;
+      store.set(s => addMoves(s, moves), { undo: 'تم تفريغ السيارة' });
+      if (print) setTimeout(() => printUnload(moves), 350);
+    },
+  });
 }
 
 function moveSheet(type) {

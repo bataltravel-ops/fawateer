@@ -1,14 +1,17 @@
 import { h, raw, route, store, today, render, fmtDate, toast } from '../app.js';
 import { totalsUSD } from '../core/invoice.js';
 import { brandSales } from '../core/brands.js';
-import { dayReport, daySales } from '../core/inventory.js';
+import { dayReport, daySales, productEvents, FIELD_LABELS } from '../core/inventory.js';
+import { productLabel } from '../core/brands.js';
 import { fmtUSD, fmtSYP } from '../core/money.js';
+import { cashBook } from '../core/cash.js';
 
 let day = null, pickedOn = null;
 function reports() {
   const st = store.get();
   if (!day || pickedOn !== today()) { day = today(); pickedOn = today(); }
   const s = daySales(st, day);
+  const cb = cashBook(st, day).totals;
   const rows = dayReport(st, day);
   const bs = brandSales(st, day);
   const multi = new Set(rows.map(r => r.brand)).size > 1;
@@ -23,7 +26,8 @@ function reports() {
         <div class="card"><div class="k">تحصيل ديون</div><div class="v" style="color:var(--green)">${fmtUSD(s.paymentsUSD)}</div><div class="v2">${fmtSYP(s.paymentsSYP)}</div></div>
       </div>
       <div class="cards" style="grid-template-columns:1fr;margin-top:10px">
-        <div class="card"><div class="k">مجموع النقد الذي يجب أن يكون معك اليوم</div><div class="v">${fmtUSD(s.cashUSD + s.paymentsUSD)}</div><div class="v2">${fmtSYP(s.cashSYP + s.paymentsSYP)}</div></div>
+        <a class="card link" href="#/cash/${day}/${day}"><div class="k">الحركة المالية · النقد الذي يجب أن يكون معك <span class="chev"></span></div><div class="v">${fmtUSD(cb.netUSD)}</div><div class="v2">${fmtSYP(cb.netSYP)}</div>
+          ${cb.outUSD || cb.outSYP ? h`<div class="k" style="margin-top:4px">بعد خصم المدفوع: ${[cb.outUSD ? fmtUSD(cb.outUSD) : '', cb.outSYP ? fmtSYP(cb.outSYP) : ''].filter(Boolean).join(' + ')}</div>` : h`<div class="k" style="margin-top:4px">اضغط لتسجيل دفع للمستودع أو مصروف</div>`}</a>
       </div>
       ${bs.length > 1 ? h`<p class="section-h">المبيعات حسب الماركة</p><div class="cards">${bs.map(b => h`<div class="card"><div class="k">${b.brand}</div><div class="v">${fmtUSD(b.usd)}</div><div class="v2">${b.qty} ${b.unit || 'وحدة'}</div></div>`)}</div>` : ''}
       <p class="section-h">تقارير PDF للمحاسب</p>
@@ -31,10 +35,10 @@ function reports() {
       <p class="section-h">جرد البضاعة لهذا اليوم</p>
       ${rows.length ? h`<div class="group scroll-x"><table class="tbl wide"><thead><tr>
           <th>المادة</th><th>أول اليوم</th><th>تحميل</th><th>مبيع</th><th>هدايا</th><th>تبديل</th><th>تالف</th><th>تفريغ</th><th>فرق الجرد</th><th>المتوقع</th><th>تالف بالسيارة</th></tr></thead><tbody>
-        ${rows.map((r, i) => h`${multi && r.brand !== rows[i - 1]?.brand ? h`<tr class="brand-row"><td>${r.brand}</td><td colspan="10"></td></tr>` : ''}<tr><td>${r.name}</td><td>${r.opening.good}</td><td>${z(r.load)}</td><td>${z(r.sold)}</td><td>${z(r.gift)}</td><td>${z(r.exchange)}</td><td>${z(r.damage)}</td><td>${z(r.unloadGood)}</td><td class="${r.adjust < 0 ? 'neg' : ''}">${r.adjust ? (r.adjust > 0 ? '+' : '') + r.adjust : ''}</td>
+        ${rows.map((r, i) => h`${multi && r.brand !== rows[i - 1]?.brand ? h`<tr class="brand-row"><td>${r.brand}</td><td colspan="10"></td></tr>` : ''}<tr><td><a class="plink" href="#/prod/${r.productId}/${day}">${r.name}</a></td><td>${r.opening.good}</td><td>${z(r.load)}</td><td>${z(r.sold)}</td><td>${z(r.gift)}</td><td>${z(r.exchange)}</td><td>${z(r.damage)}</td><td>${z(r.unloadGood)}</td><td class="${r.adjust < 0 ? 'neg' : ''}">${r.adjust ? (r.adjust > 0 ? '+' : '') + r.adjust : ''}</td>
           <td class="${r.expected.good < 0 ? 'neg' : ''}"><b>${r.expected.good}</b></td><td class="dmg">${z(r.expected.damaged)}</td></tr>`)}
       </tbody></table></div>
-      <p class="section-f">المتوقع = أول اليوم + التحميل − المبيع − الهدايا − التبديل − التالف − التفريغ${rows.some(r => r.adjust) ? ' ± تصحيح الجرد' : ''}. المرتجع من الفواتير يُضاف إلى "تالف بالسيارة".</p>`
+      <p class="section-f">المتوقع = أول اليوم + التحميل − المبيع − الهدايا − التبديل − التالف − التفريغ${rows.some(r => r.adjust) ? ' ± تصحيح الجرد' : ''}. المرتجع من الفواتير يُضاف إلى "تالف بالسيارة". اضغط على اسم المادة لترى لمن بيعت وممن أُخذ التالف.</p>`
       : h`<div class="empty">لا توجد حركة في هذا اليوم</div>`}`,
     mount(main) {
       const d = main.querySelector('[data-day]');
@@ -68,4 +72,34 @@ function dayInvoices(d = today()) {
   };
 }
 
-export function register() { route('reports', reports); route('dayinv', dayInvoices); }
+// one product on one day: every movement, with the customer and invoice behind it
+function productDay(id, d = today()) {
+  const st = store.get();
+  const p = st.products.find(x => x.id === id);
+  if (!p) return { title: 'غير موجود', back: 'reports', tab: 'reports', html: '' };
+  const { events, customers } = productEvents(st, id, d);
+  const row = dayReport(st, d).find(r => r.productId === id);
+  const name = cid => st.customers.find(c => c.id === cid)?.name || 'عميل نقدي';
+  const unit = p.unit ? ' ' + p.unit : '';
+  const out = new Set(['sold', 'gift', 'exchange', 'damage', 'unloadGood', 'unloadDamaged']);
+  const sign = e => e.field === 'adjust' ? (e.qty > 0 ? '+' : '') : out.has(e.field) ? '−' : '+';
+  const z = v => v || '';
+  return {
+    title: productLabel(p), back: 'reports', backLabel: 'التقارير', tab: 'reports',
+    html: h`<p class="section-f" style="padding-top:0">${fmtDate(d, false)}</p>
+      ${row ? h`<div class="cards">
+        <div class="card"><div class="k">أول اليوم</div><div class="v">${row.opening.good}</div></div>
+        <div class="card"><div class="k">المتوقع آخر اليوم</div><div class="v">${row.expected.good}</div>${row.expected.damaged ? h`<div class="v2">تالف ${row.expected.damaged}</div>` : ''}</div></div>` : ''}
+      ${customers.length ? h`<p class="section-h">حسب العميل</p><div class="group scroll-x"><table class="tbl"><thead><tr><th>العميل</th><th>مبيع</th><th>مرتجع</th><th>تبديل</th><th>هدية</th></tr></thead><tbody>
+        ${customers.map(c => h`<tr><td><a class="plink" href="#/customer/${c.customerId}">${name(c.customerId)}</a></td><td><b>${z(c.sold)}</b></td><td class="dmg">${z(c.returnsIn)}</td><td class="dmg">${z(c.exchange)}</td><td>${z(c.gift)}</td></tr>`)}
+      </tbody></table></div>` : ''}
+      <p class="section-h">كل الحركات بالتسلسل</p>
+      ${events.length ? h`<div class="group">${events.map(e => h`
+        <a class="row" href="${e.invoice ? '#/inv/' + e.invoice.id : e.customerId ? '#/customer/' + e.customerId : '#/car'}"><span class="grow"><span class="title">${FIELD_LABELS[e.field] || e.field}${e.customerId ? ' · ' + name(e.customerId) : ''}</span>
+          <span class="sub">${e.date.slice(11, 16)}${e.invoice ? ' · فاتورة #' + e.invoice.no : ''}${unit ? ' ·' + unit : ''}</span></span>
+          <span class="badge num">${sign(e)}${Math.abs(e.qty)}</span><span class="chev"></span></a>`)}</div>`
+        : h`<div class="empty">لا توجد حركة لهذه المادة في هذا اليوم</div>`}`,
+  };
+}
+
+export function register() { route('reports', reports); route('dayinv', dayInvoices); route('prod', productDay); }

@@ -1,7 +1,7 @@
 import { groupLines } from './core/brands.js';
 // Draws receipts on a 384px-wide canvas (58mm paper at 203 dpi). Text is drawn as pixels so Arabic prints correctly.
 import { totalsUSD, totalsSYP } from './core/invoice.js';
-import { statement } from './core/ledger.js';
+import { statement, paymentSplit } from './core/ledger.js';
 import { fmtUSD, fmtSYP, toSYP, usd2 } from './core/money.js';
 import { fmtDate } from './app.js';
 import { watermarkMask, STRENGTHS } from './core/watermark.js';
@@ -179,10 +179,95 @@ export function drawPayment(pay, st) {
   if (pay.syp) p.pair('المبلغ بالليرة', Math.round(pay.syp).toLocaleString('en-US'), 22, true, 'ل.س');
   if (pay.syp) p.pair('سعر الصرف', `$1 = ${pay.rate.toLocaleString('en-US')}`, 18, false, 'ل.س');
   if (pay.note) { p.right(pay.note, 19); p.nl(28); }
+  const row = statement(st, pay.customerId).find(x => x.ref?.id === pay.id);
+  const split = row ? paymentSplit(row.before, pay) : [];
+  if (split.length) {
+    p.dash();
+    const k = v => Math.round(v).toLocaleString('en-US');
+    for (const x of split) {
+      if (x.kind === 'syp-own') p.pair('خُصم من دين الليرة', k(x.syp), 19, false, 'ل.س');
+      if (x.kind === 'syp-to-usd') p.pair(`خُصم من دين الدولار (${k(x.syp)} ل.س)`, fmtUSD(x.usd), 19);
+      if (x.kind === 'usd-own') p.pair('خُصم من دين الدولار', fmtUSD(x.usd), 19);
+      if (x.kind === 'usd-to-syp') p.pair(`خُصم من دين الليرة (${fmtUSD(x.usd)})`, k(x.syp), 19, false, 'ل.س');
+    }
+    if (!pay.syp) p.pair('سعر الصرف', `$1 = ${pay.rate.toLocaleString('en-US')}`, 18, false, 'ل.س');
+  }
   p.dash();
   const bal = runningBalance(st, pay.customerId, pay.id);
   balanceLines(p, bal, 'الرصيد المتبقي');
   p.nl(8); p.center('شكراً لكم', 21, true); p.nl(30);
+  return p.finish();
+}
+
+const n0 = v => Math.round(v).toLocaleString('en-US');
+const fmtDayShort = d => { const [y, m, dd] = d.split('-'); return `${dd}/${m}/${y}`; };
+
+// cash book for a day or a range: every amount in and out, then totals
+export function drawCashBook(book, from, to, st) {
+  const p = pen(st.settings);
+  header(p, st);
+  p.box('الحركة المالية', 22);
+  p.center(from === to ? fmtDayShort(from) : `${fmtDayShort(from)} - ${fmtDayShort(to)}`, 19); p.nl(30);
+  p.dash();
+  for (const r of book.rows) {
+    const when = from === to ? r.date.slice(11, 16) : `${r.date.slice(8, 10)}/${r.date.slice(5, 7)} ${r.date.slice(11, 16)}`;
+    p.wrapRight(`${when}  ${r.label}`, 18);
+    const sign = v => (v < 0 ? '-' : '+');
+    if (r.usd) p.pair('', `${sign(r.usd)}${fmtUSD(Math.abs(r.usd))}`, 19, true);
+    if (r.syp) p.pair('', `${sign(r.syp)}${n0(Math.abs(r.syp))}`, 19, true, 'ل.س');
+    p.dots();
+  }
+  if (!book.rows.length) { p.center('لا توجد حركة مالية', 19); p.nl(30); }
+  const t = book.totals;
+  p.dash();
+  // label with USD and/or SYP: one line when only one currency
+  const both = (label, usd, syp, size, bold) => {
+    if (usd || !syp) p.pair(label, fmtUSD(usd), size, bold);
+    if (syp) p.pair(usd ? '' : label, n0(syp), size, bold, 'ل.س');
+  };
+  both('المقبوض', t.inUSD, t.inSYP, 20, true);
+  if (t.warehouseUSD || t.warehouseSYP) both('دفع للمستودع', t.warehouseUSD, t.warehouseSYP, 20, false);
+  if (t.expenseUSD || t.expenseSYP) both('مصاريف أخرى', t.expenseUSD, t.expenseSYP, 20, false);
+  p.dash();
+  both('الصافي معك', t.netUSD, t.netSYP, 22, true);
+  p.nl(30);
+  return p.finish();
+}
+
+// unload report: what went back to the warehouse (good and damaged), signed by both sides
+export function drawUnload(rep, st) {
+  const p = pen(st.settings);
+  header(p, st);
+  p.box('تقرير تفريغ السيارة في المستودع', 21);
+  if (rep.date) { p.pair('التاريخ', fmtDate(rep.date), 19); }
+  const part = (title, key) => {
+    const list = rep.rows.filter(r => r[key] > 0);
+    if (!list.length) return;
+    p.dash(); p.right(title, 20, true); p.nl(30);
+    let brand = null; const multi = new Set(list.map(r => r.brand)).size > 1;
+    for (const r of list) {
+      if (multi && r.brand !== brand) { brand = r.brand; p.right(brand, 18, true); p.nl(26); }
+      p.wrapRight(r.name, 19);
+      p.pair('', String(r[key]), 20, true, r.unit);
+    }
+  };
+  part('بضاعة صالحة', 'good');
+  part('تالف / منتهي الصلاحية', 'damaged');
+  if (rep.totals.short) {
+    p.dash(); p.right('تصحيح (مبيع أكثر من المحمّل المسجّل)', 18, true); p.nl(28);
+    for (const r of rep.rows.filter(r => r.short)) p.pair(r.name, `${r.short}`, 18);
+  }
+  p.dash();
+  p.pair('مجموع الصالح', `${rep.totals.good}`, 21, true);
+  p.pair('مجموع التالف', `${rep.totals.damaged}`, 21, true);
+  if (rep.totals.valueUSD) p.pair('قيمة الصالح', fmtUSD(rep.totals.valueUSD), 19);
+  if (!rep.rows.length) { p.center('السيارة كانت فارغة', 19); p.nl(30); }
+  p.dash();
+  p.right('بعد التفريغ: السيارة فارغة (0 من جميع المواد)', 18); p.nl(36);
+  p.pair('توقيع المندوب', '................', 19);
+  p.nl(10);
+  p.pair('توقيع أمين المستودع', '................', 19);
+  p.nl(30);
   return p.finish();
 }
 

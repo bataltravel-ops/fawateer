@@ -60,7 +60,7 @@ test('sync rewrites month files that became empty, so the data folder is clean',
   let r = await syncOnce(trial(), api, freshMem());
   assert.ok(files['2026-11.json'] && files['2026-12.json']);
   r = await syncOnce(clearTrialData(r.state, { nextInvoiceNo: 100 }), api, r.mem);
-  for (const f of ['2026-11.json', '2026-12.json']) assert.deepEqual(JSON.parse(files[f].text), { invoices: [], payments: [], moves: [] });
+  for (const f of ['2026-11.json', '2026-12.json']) assert.deepEqual(JSON.parse(files[f].text), { invoices: [], payments: [], moves: [], expenses: [] });
   // a fresh third phone gets customers and products only
   const fresh = base(); fresh.products = []; fresh.customers = []; fresh.invoices = [];
   const third = (await syncOnce(fresh, api, freshMem())).state;

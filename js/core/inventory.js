@@ -9,20 +9,40 @@ function blankRow() {
   return { load: 0, sold: 0, gift: 0, exchange: 0, damage: 0, returnsIn: 0, unloadGood: 0, unloadDamaged: 0, adjust: 0 };
 }
 
-// Every stock event as {date, productId, field, qty}
+// Every stock event as {date, productId, field, qty, customerId?, invoice?, move?}
 function events(state) {
   const out = [];
   for (const inv of state.invoices) {
     if (inv.voided) continue;
-    for (const l of inv.lines) out.push({ date: inv.date, productId: l.productId, field: 'sold', qty: l.qty });
-    for (const l of inv.returns || []) out.push({ date: inv.date, productId: l.productId, field: 'returnsIn', qty: l.qty });
+    for (const l of inv.lines) out.push({ date: inv.date, productId: l.productId, field: 'sold', qty: l.qty, customerId: inv.customerId, invoice: inv });
+    for (const l of inv.returns || []) out.push({ date: inv.date, productId: l.productId, field: 'returnsIn', qty: l.qty, customerId: inv.customerId, invoice: inv });
   }
   for (const m of state.moves) {
     if (m.voided) continue;
     const field = m.type === 'unload' ? (m.condition === 'damaged' ? 'unloadDamaged' : 'unloadGood') : m.type;
-    out.push({ date: m.date, productId: m.productId, field, qty: m.qty });
+    out.push({ date: m.date, productId: m.productId, field, qty: m.qty, customerId: m.customerId, move: m });
   }
   return out;
+}
+
+export const FIELD_LABELS = {
+  load: 'تحميل من المستودع', sold: 'مبيع', returnsIn: 'مرتجع تالف (مع فاتورة)', gift: 'هدية',
+  exchange: 'تبديل منتهي (أخذنا منتهي وأعطينا جديد)', damage: 'تالف في السيارة',
+  unloadGood: 'تفريغ صالح في المستودع', unloadDamaged: 'تسليم تالف للمستودع', adjust: 'تصحيح جرد',
+};
+
+// one product's movements between two days (inclusive), in time order, plus totals per customer
+export function productEvents(state, productId, from, to = from) {
+  const list = events(state).filter(e => e.productId === productId && dayOf(e.date) >= from && dayOf(e.date) <= to)
+    .sort((a, b) => a.date.localeCompare(b.date));
+  const per = new Map();
+  for (const e of list) {
+    if (!e.customerId) continue;
+    const c = per.get(e.customerId) || { customerId: e.customerId, sold: 0, returnsIn: 0, exchange: 0, gift: 0 };
+    if (e.field in c) c[e.field] += e.qty;
+    per.set(e.customerId, c);
+  }
+  return { events: list, customers: [...per.values()].sort((a, b) => b.sold - a.sold) };
 }
 
 function apply(st, e) {
@@ -84,14 +104,44 @@ export function daySales(state, day) {
   return r;
 }
 
-export function unloadAllMoves(state, dateISO) {
+// Empty the car: everything good and damaged goes to the warehouse, and stock that went below zero
+// (sold more than was recorded as loaded) is corrected, so every product ends at 0.
+// All moves share one batch id, so the unload report can be printed again later.
+export function unloadAllMoves(state, dateISO, batch = dateISO) {
   const st = stockAt(state, dateISO + '~');
   const out = [];
   for (const [productId, s] of Object.entries(st)) {
-    if (s.good > 0) out.push({ date: dateISO, type: 'unload', condition: 'good', productId, qty: s.good });
-    if (s.damaged > 0) out.push({ date: dateISO, type: 'unload', condition: 'damaged', productId, qty: s.damaged });
+    if (s.good > 0) out.push({ date: dateISO, type: 'unload', condition: 'good', productId, qty: s.good, batch });
+    if (s.good < 0) out.push({ date: dateISO, type: 'adjust', productId, qty: -s.good, batch, reason: 'unload' });
+    if (s.damaged > 0) out.push({ date: dateISO, type: 'unload', condition: 'damaged', productId, qty: s.damaged, batch });
   }
   return out;
+}
+
+// What one unload handed to the warehouse, per product: {rows:[{name, brand, unit, good, damaged, short}], totals}
+export function unloadReport(state, moves) {
+  const by = {};
+  for (const m of moves) {
+    if (m.voided) continue;
+    const r = by[m.productId] ||= { good: 0, damaged: 0, short: 0 };
+    if (m.type === 'unload') r[m.condition === 'damaged' ? 'damaged' : 'good'] += m.qty;
+    else if (m.type === 'adjust') r.short += m.qty;
+  }
+  const rows = [];
+  for (const p of sortProducts(state.products)) {
+    const r = by[p.id]; if (!r) continue;
+    rows.push({ productId: p.id, name: productLabel(p), brand: (p.brand || '').trim() || 'أخرى', unit: p.unit || '', ...r, valueUSD: usd2(r.good * (p.priceUSD || 0)) });
+  }
+  const sum = k => rows.reduce((a, r) => a + r[k], 0);
+  return { date: moves[0]?.date || '', rows, totals: { good: sum('good'), damaged: sum('damaged'), short: sum('short'), valueUSD: usd2(sum('valueUSD')) } };
+}
+
+// the moves of the most recent unload (for printing its report again)
+export function lastUnload(state) {
+  const live = state.moves.filter(m => !m.voided && m.batch && (m.type === 'unload' || m.reason === 'unload'));
+  if (!live.length) return [];
+  const last = live.reduce((a, m) => (m.date > a.date ? m : a)).batch;
+  return live.filter(m => m.batch === last);
 }
 
 export function countAdjustMoves(state, dateISO, counts) {

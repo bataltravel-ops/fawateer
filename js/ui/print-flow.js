@@ -3,11 +3,12 @@ import * as printer from '../printer.js';
 import { drawInvoice, drawPayment, loadLogo } from '../receipt.js';
 
 // Print an invoice (two copies: SYP then USD) or a payment receipt; fall back to sharing images.
-export async function printOrShare({ invoice, payment, previewOnly = false }) {
+// Any other printout (reports): pass draw(state) -> [canvas], a file name and a title.
+export async function printOrShare({ invoice, payment, draw, name, title, previewOnly = false }) {
   const st = store.get();
   if (st.settings.logo) await loadLogo(st.settings);
-  const canvases = invoice ? [drawInvoice(invoice, st, 'SYP'), drawInvoice(invoice, st, 'USD')] : [drawPayment(payment, st)];
-  const base = invoice ? `invoice-${invoice.no}` : 'payment';
+  const canvases = draw ? draw(st) : invoice ? [drawInvoice(invoice, st, 'SYP'), drawInvoice(invoice, st, 'USD')] : [drawPayment(payment, st)];
+  const base = draw ? name || 'report' : invoice ? `invoice-${invoice.no}` : 'payment';
   const helper = printer.getMode() === 'share';
   if (!previewOnly && helper && await printer.shareJoined(canvases, base)) return;
   if (!previewOnly && !helper && printer.isSupported()) {
@@ -16,7 +17,7 @@ export async function printOrShare({ invoice, payment, previewOnly = false }) {
     catch (e) { toast(printer.errorText(e), true); }
   }
   const api = sheet({
-    title: invoice ? `فاتورة #${invoice.no}` : 'إيصال دفعة', cancelLabel: 'إغلاق',
+    title: draw ? title || 'تقرير' : invoice ? `فاتورة #${invoice.no}` : 'إيصال دفعة', cancelLabel: 'إغلاق',
     html: h`<div class="btn-row">
         ${helper ? h`<button class="btn" data-helper>طباعة عبر التطبيق المساعد</button>` : ''}
         ${!helper && printer.isSupported() ? h`<button class="btn" data-print>${raw(icons.printer.replace('<svg', '<svg style="width:20px;height:20px;vertical-align:-4px;margin-inline-end:6px"'))}طباعة</button>` : ''}

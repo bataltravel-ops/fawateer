@@ -1,6 +1,6 @@
 // Background sync of all data with a private GitHub repository (folder data/), shared by both phones.
 import { syncOnce, freshMem } from './core/syncengine.js';
-import { duplicateInvoiceNos } from './core/merge.js';
+import { duplicateInvoiceNos, renumbered } from './core/merge.js';
 
 const CFG = 'syncConfig', MEM = 'syncMem';
 export const DEFAULT_REPO = 'bataltravel-ops/fawateer-data';
@@ -83,6 +83,8 @@ export async function syncNow() {
       status.state = 'ok'; status.error = '';
       status.last = new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
       localStorage.setItem('syncLast', status.last);
+      const moved = renumbered(before, r.state);
+      if (moved.length) ctx.note(moved.map(m => `الفاتورة #${m.from} (الساعة ${m.date.slice(11, 16)}) صار رقمها #${m.to}`).join(' · ') + ' — بسبب تكرار الرقم بين الهاتفين', 9000);
       const dup = duplicateInvoiceNos(r.state);
       if (dup.length) ctx.warn(`تنبيه: رقم الفاتورة ${dup.join('، ')} مكرر على الهاتفين`);
     } catch (e) {

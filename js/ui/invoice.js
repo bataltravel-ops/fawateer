@@ -6,6 +6,7 @@ import { fmtUSD, fmtSYP, toSYP, usd2 } from '../core/money.js';
 import { balBadge, editCustomer, debtText } from './customers.js';
 import { printOrShare } from './print-flow.js';
 import { productLabel, shortLabel, brandList, groupProducts, sortProducts } from '../core/brands.js';
+import { suggestions } from '../core/analysis.js';
 
 const KEY = 'invoiceDraft';
 let draft = JSON.parse(localStorage.getItem(KEY) || 'null') || blank();
@@ -46,6 +47,7 @@ function invoiceView() {
   const groups = groupProducts(prods).filter(g => brandTab === 'all' || g.brand === brandTab);
   const many = brands.length > 1;
   const brandQty = b => prods.filter(p => groupOf(p) === b).reduce((a, p) => a + (draft.qty[p.id] || 0), 0);
+  const sug = cust ? suggestions(st, cust.id) : {}; // from this customer's sales and returns
   const hasItems = Object.values(draft.qty).some(q => q > 0) || Object.values(draft.ret).some(q => q > 0);
   const prodRow = (p, kind) => {
     const price = priceFor(p, cust), special = price !== p.priceUSD;
@@ -57,7 +59,7 @@ function invoiceView() {
       ${stepper(p.id, q, kind)}</div>`;
     return h`<div class="row" data-name="${search}">
       <span class="grow"><span class="title">${p.weight ? shortLabel(p) : label}</span>
-      <span class="sub"><span class="num" style="${special ? 'color:var(--blue);font-weight:600' : ''}">${fmtUSD(price)}</span>${rate ? h` · <span class="num">${fmtSYP(toSYP(price, rate, rounding))}</span>` : ''}${p.unit ? ` · ${p.unit}` : ''}${p.perCarton ? ` ${p.perCarton} قطعة` : ''}</span></span>
+      <span class="sub"><span class="num" style="${special ? 'color:var(--blue);font-weight:600' : ''}">${fmtUSD(price)}</span>${rate ? h` · <span class="num">${fmtSYP(toSYP(price, rate, rounding))}</span>` : ''}${p.unit ? ` · ${p.unit}` : ''}${p.perCarton ? ` ${p.perCarton} قطعة` : ''}${sug[p.id] ? h` · <span style="color:var(--green);font-weight:600">مقترح ${sug[p.id]}</span>` : ''}</span></span>
       ${stepper(p.id, q, kind)}</div>`;
   };
   const custLabel = draft.customerId === null ? 'عميل نقدي' : cust ? cust.name : null;

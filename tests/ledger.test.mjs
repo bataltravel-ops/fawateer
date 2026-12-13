@@ -119,3 +119,31 @@ test('debtors include SYP-only debtors, sorted by USD value', () => {
   s.customers.push({ id: 'm', name: 'م', openingUSD: 20, openingSYP: 0, special: {}, discountPct: 0 });
   assert.deepEqual(debtors(s).map(d => [d.customer.id, d.usd, d.syp]), [['k', 0, 5000], ['m', 20, 0]]);
 });
+
+test('SYP payment: SYP debt first, the rest off the USD debt at the payment-day rate', async () => {
+  const { balances, paymentSplit } = await import('../js/core/ledger.js');
+  let s = base();
+  s.customers = [{ id: 'k', name: 'ك', openingUSD: 100, openingSYP: 100 }];
+  s = addPayment(s, { date: '2026-12-10T10:00:00', customerId: 'k', usd: 0, syp: 150, rate: 100 });
+  assert.deepEqual(balances(s, 'k'), { usd: 99.5, syp: 0 });
+  assert.deepEqual(paymentSplit({ usd: 100, syp: 100 }, { syp: 150, rate: 100 }),
+    [{ kind: 'syp-own', syp: 100 }, { kind: 'syp-to-usd', syp: 50, usd: 0.5, rate: 100 }]);
+});
+test('SYP payment with no SYP debt goes to the USD debt at that day\'s rate, not today\'s', async () => {
+  const { balances, paymentSplit } = await import('../js/core/ledger.js');
+  let s = base();
+  s.customers = [{ id: 'k', name: 'ك', openingUSD: 100 }];
+  s = addPayment(s, { date: '2026-12-10T10:00:00', customerId: 'k', usd: 0, syp: 2000, rate: 100 });
+  s = { ...s, settings: { ...s.settings, rate: 200 } };
+  assert.deepEqual(balances(s, 'k'), { usd: 80, syp: 0 });
+  assert.deepEqual(paymentSplit({ usd: 100, syp: 0 }, { syp: 2000, rate: 100 }), [{ kind: 'syp-to-usd', syp: 2000, usd: 20, rate: 100 }]);
+});
+test('USD payment larger than the USD debt pays the SYP debt', async () => {
+  const { balances, paymentSplit } = await import('../js/core/ledger.js');
+  let s = base();
+  s.customers = [{ id: 'k', name: 'ك', openingUSD: 10, openingSYP: 5000 }];
+  s = addPayment(s, { date: '2026-12-10T10:00:00', customerId: 'k', usd: 30, syp: 0, rate: 100 });
+  assert.deepEqual(balances(s, 'k'), { usd: 0, syp: 3000 });
+  assert.deepEqual(paymentSplit({ usd: 10, syp: 5000 }, { usd: 30, rate: 100 }),
+    [{ kind: 'usd-own', usd: 10 }, { kind: 'usd-to-syp', usd: 20, syp: 2000, rate: 100 }]);
+});

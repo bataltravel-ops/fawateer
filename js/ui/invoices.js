@@ -38,6 +38,7 @@ function invView(id) {
     title: `فاتورة #${inv.no}`, back: 'invoices', backLabel: 'رجوع', tab: cust ? 'customers' : 'more',
     html: h`<div class="hero"><div class="cap">${cust ? h`<a href="#/customer/${cust.id}" style="color:var(--blue);text-decoration:none">${cust.name}</a>` : 'عميل نقدي'} · ${fmtDate(inv.date)}</div>
         <div class="amt ${inv.voided ? 'voided' : ''}">${fmtUSD(u.total)}</div><div class="cap num">${fmtSYP(s.total)} · سعر الصرف ${inv.rate}</div>
+        ${inv.renumberedFrom ? h`<div style="margin-top:8px"><span class="pill orange">طُبعت برقم #${inv.renumberedFrom} · تكرر الرقم</span></div>` : ''}
         ${inv.voided ? h`<div style="margin-top:8px"><span class="pill red">ملغاة${inv.voidReason ? ' · ' + inv.voidReason : ''}</span></div>` : ''}</div>
       <div class="btn-row"><button class="btn" data-print>طباعة</button><button class="btn secondary" data-preview>عرض / مشاركة</button></div>
       <p class="section-h">المواد</p>

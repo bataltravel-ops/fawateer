@@ -34,6 +34,7 @@ export function statement(state, customerId) {
   rows.push(...ev);
   const b = { usd: 0, syp: 0 };
   for (const r of rows) {
+    r.before = fix(b);
     b.usd += r.debit - r.credit; b.syp += r.debitSYP - r.creditSYP;
     settle(b, r.rate);
     const f = fix(b); r.balance = f.usd; r.balanceSYP = f.syp;
@@ -58,4 +59,33 @@ export function debtors(state) {
     .map(customer => { const b = balances(state, customer.id); return { customer, usd: b.usd, syp: b.syp, balance: b.usd }; })
     .filter(owes)
     .sort((a, b) => (b.usd + (rate ? b.syp / rate : 0)) - (a.usd + (rate ? a.syp / rate : 0)));
+}
+
+// How a payment was applied, in plain words (for the payment form and the receipt).
+// SYP goes to the SYP debt first; what is left is taken off the USD debt at the payment's rate. Same the other way.
+export function paymentSplit(before, p) {
+  const out = [];
+  const syp = p.syp || 0, usd = p.usd || 0, rate = p.rate;
+  const sypDebt = Math.max(0, before.syp), usdDebt = Math.max(0, before.usd);
+  if (syp > 0) {
+    const own = Math.min(syp, sypDebt), rest = syp - own;
+    if (own > 0.5 && rest > 0.5) out.push({ kind: 'syp-own', syp: Math.round(own) });
+    if (rest > 0.5 && rate) out.push({ kind: 'syp-to-usd', syp: Math.round(rest), usd: usd2(rest / rate), rate });
+  }
+  if (usd > 0) {
+    const own = Math.min(usd, usdDebt), rest = usd2(usd - own);
+    if (own > 0.005 && rest > 0.005 && sypDebt > syp) out.push({ kind: 'usd-own', usd: usd2(own) });
+    if (rest > 0.005 && sypDebt > syp + 0.5 && rate) out.push({ kind: 'usd-to-syp', usd: rest, syp: Math.round(Math.min(rest * rate, sypDebt - syp)), rate });
+  }
+  return out;
+}
+
+export function splitText(x) {
+  const n = v => Math.round(v).toLocaleString('en-US');
+  switch (x.kind) {
+    case 'syp-own': return `${n(x.syp)} ل.س خُصمت من الدين بالليرة`;
+    case 'syp-to-usd': return `${n(x.syp)} ل.س خُصمت من دين الدولار = $${x.usd.toFixed(2)} (سعر ${n(x.rate)})`;
+    case 'usd-own': return `$${x.usd.toFixed(2)} خُصمت من دين الدولار`;
+    case 'usd-to-syp': return `$${x.usd.toFixed(2)} خُصمت من الدين بالليرة = ${n(x.syp)} ل.س (سعر ${n(x.rate)})`;
+  }
 }
