@@ -31,12 +31,12 @@ await page.evaluate(async ({ today, days }) => {
       customers: [{ id: 'c1', name: 'سوبر ماركت الأمل', openingUSD: 100, openingSYP: 100, u: 1 }] };
     const line = (productId, qty, priceUSD) => ({ productId, name: productId, unit: '', qty, priceUSD });
     days.forEach((d, i) => {
-      s = S.addMoves(s, [{ date: d + 'T07:00:00', type: 'load', productId: 'k55', qty: 10 }]);
-      s = S.addInvoice(s, { date: d + 'T10:00:00', customerId: 'c1', rate: 100, discountPct: 0, lines: [line('k55', 10, 5)], returns: i ? [line('k55', 4, 5)] : [], paidUSD: 10, paidSYP: 0 }).state;
+      s = S.addMoves(s, [{ date: d + 'T00:01:00', type: 'load', productId: 'k55', qty: 10 }]);
+      s = S.addInvoice(s, { date: d + 'T00:02:00', customerId: 'c1', rate: 100, discountPct: 0, lines: [line('k55', 10, 5)], returns: i ? [line('k55', 4, 5)] : [], paidUSD: 10, paidSYP: 0 }).state;
     });
-    s = S.addMoves(s, [{ date: today + 'T07:00:00', type: 'load', productId: 'k55', qty: 5 }]);
-    s = S.addInvoice(s, { date: today + 'T11:00:00', customerId: 'c1', rate: 100, discountPct: 0, lines: [line('b1', 3, 0.25)], returns: [], paidUSD: 0, paidSYP: 500 }).state;
-    s = S.addMoves(s, [{ date: today + 'T12:00:00', type: 'exchange', productId: 'k55', qty: 1, customerId: 'c1' }]);
+    s = S.addMoves(s, [{ date: today + 'T00:01:30', type: 'load', productId: 'k55', qty: 5 }]);
+    s = S.addInvoice(s, { date: today + 'T00:03:00', customerId: 'c1', rate: 100, discountPct: 0, lines: [line('b1', 3, 0.25)], returns: [], paidUSD: 0, paidSYP: 500 }).state;
+    s = S.addMoves(s, [{ date: today + 'T00:04:00', type: 'exchange', productId: 'k55', qty: 1, customerId: 'c1' }]);
     // renumbered invoice (as after a sync)
     s = { ...s, invoices: s.invoices.map((inv, i) => i === 1 ? { ...inv, renumberedFrom: inv.no - 1 } : inv) };
     return s;

@@ -28,9 +28,10 @@ export function totalsSYP(inv, step = 1) {
   const discount = roundTo(net * (inv.discountPct || 0) / 100, step);
   const total = net - discount;
   const paid = roundTo((inv.paidUSD || 0) * inv.rate + (inv.paidSYP || 0), 1);
-  // remaining is driven by the USD ledger so both copies always agree on "paid in full"
+  // "paid in full" comes from the USD ledger so both copies always agree on it;
+  // otherwise remaining = total - paid on this copy, so with nothing paid it equals the total exactly
   const u = totalsUSD(inv);
-  const left = u.total - u.paid <= 0.005 ? 0 : Math.max(0, Math.round((u.total - u.paid) * inv.rate));
+  const left = u.total - u.paid <= 0.005 ? 0 : Math.max(0, total - paid);
   return { lines, returnLines: rets, subtotal, returns, net, discount, total, paid, left };
 }
 

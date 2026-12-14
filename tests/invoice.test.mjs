@@ -65,9 +65,13 @@ test('paying the full USD total shows zero SYP remaining', () => {
   const f = finalizePayment({ ...inv, paidUSD: totalsUSD(inv).total });
   assert.equal(totalsSYP(f).left, 0);
 });
-test('partial payment leaves SYP remaining from the USD gap', () => {
+test('partial payment: SYP remaining = SYP total - paid', () => {
   const inv = big();
   const f = finalizePayment({ ...inv, paidUSD: 10 });
-  const u = totalsUSD(f);
-  assert.equal(totalsSYP(f).left, Math.round((u.total - u.paid) * 118));
+  const t = totalsSYP(f);
+  assert.equal(t.left, t.total - t.paid);
+});
+test('nothing paid: SYP remaining equals the SYP total exactly (no rounding gap)', () => {
+  const t = totalsSYP(big());
+  assert.equal(t.left, t.total);
 });

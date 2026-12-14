@@ -19,6 +19,7 @@ export function loadLogo(s) {
   });
 }
 
+// height: in pixels of the final image; scale: text scale (logo size follows it)
 function drawWatermark(ctx, height, s, scale = 1) {
   if (!s.logo || logo.src !== s.logo || !logo.img) return;
   const img = logo.img;
@@ -30,19 +31,24 @@ function drawWatermark(ctx, height, s, scale = 1) {
   const dots = tc.createImageData(w, h);
   for (let i = 0; i < mask.length; i++) if (mask[i]) dots.data[i * 4 + 3] = 255; // black dot, else transparent
   tc.clearRect(0, 0, w, h); tc.putImageData(dots, 0, 0);
-  ctx.drawImage(t, Math.round((W * scale - w) / 2), Math.round((height * scale - h) / 2));
+  ctx.drawImage(t, Math.round((ctx.canvas.width - w) / 2), Math.round((height - h) / 2));
 }
 
-const W = 384, M = 6;
+const DOTS58 = 384, M = 6;
 const FONT = '-apple-system, "SF Arabic", "Geeza Pro", Tahoma, Arial, sans-serif';
 
 // 58 mm paper = 384 dots; 80 mm paper = 576 dots. The layout is the same, drawn 1.5x larger on 80 mm.
 export const paperScale = s => (s?.paperWidth === 80 ? 1.5 : 1);
+// text size on paper: "small" makes the image shorter, so it reaches the printer faster.
+// 80 mm + small = the same text size as 58 mm, using the wider line.
+export const textScale = s => (s?.printText === 'small' ? (s?.paperWidth === 80 ? 1 : 0.85) : paperScale(s));
 
 function pen(s = {}) {
-  const k = paperScale(s);
+  const dots = DOTS58 * paperScale(s);    // printer dots across the paper
+  const k = textScale(s);                  // drawing scale
+  const W = Math.round(dots / k);          // layout width in drawing units
   const c = document.createElement('canvas');
-  c.width = W * k; c.height = 12000 * k;
+  c.width = dots; c.height = 12000 * k;
   const x = c.getContext('2d');
   x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
   x.scale(k, k);
@@ -74,9 +80,9 @@ function pen(s = {}) {
     finish() {
       const out = document.createElement('canvas');
       const h = Math.ceil(y + 12);
-      out.width = W * k; out.height = Math.ceil(h * k);
+      out.width = dots; out.height = Math.ceil(h * k);
       const o = out.getContext('2d'); o.fillStyle = '#fff'; o.fillRect(0, 0, out.width, out.height);
-      drawWatermark(o, h, s, k); // dots drawn at printer resolution, not stretched
+      drawWatermark(o, out.height, s, k); // dots drawn at printer resolution, not stretched
       o.globalCompositeOperation = 'multiply'; // text on top, the logo dots stay visible behind it
       o.drawImage(c, 0, 0);
       return out;
@@ -132,8 +138,8 @@ export function drawInvoice(inv, st, currency) {
   const lines = isSYP ? T.lines : inv.lines.map(l => ({ ...l, priceSYP: l.priceUSD, totalSYP: usd2(l.qty * l.priceUSD) }));
   const rets = isSYP ? T.returnLines : (inv.returns || []).map(l => ({ ...l, priceSYP: l.priceUSD, totalSYP: usd2(l.qty * l.priceUSD) }));
   const item = (l, sign = '') => {
-    p.right(l.name, 22, true); p.left(sign + money(l.totalSYP), 22, true); p.nl(28);
-    p.right(`${l.qty} ${l.unit || ''} × ${money(l.priceSYP)}`, 18); p.nl(28);
+    p.right(l.name, 22, true); p.amount(sign + money(l.totalSYP), isSYP ? 'ل.س' : '', 22, true); p.nl(28);
+    p.right(`${l.qty} ${l.unit || ''} × ${money(l.priceSYP)}${isSYP ? ' ل.س' : ''}`, 18); p.nl(28);
   };
   const groups = groupLines(lines);
   if (groups.length > 1) groups.forEach((g, i) => {
@@ -159,7 +165,11 @@ export function drawInvoice(inv, st, currency) {
     const bal = runningBalance(st, cust.id, inv.id);
     p.dash();
     balanceLines(p, bal, 'الرصيد الكلي على العميل');
-    if (isSYP && bal.syp <= 0.5 && bal.usd > 0.005) p.pair('ما يعادل', Math.round(toSYP(bal.usd, inv.rate, step)).toLocaleString('en-US'), 19, false, 'ل.س');
+    // in SYP: this invoice's remaining exactly as printed above, plus any earlier USD debt converted
+    if (isSYP && bal.syp <= 0.5 && bal.usd > 0.005) {
+      const before = usd2(bal.usd - Math.max(0, U.total - U.paid));
+      p.pair('ما يعادل', Math.round(T.left + (before > 0.005 ? toSYP(before, inv.rate, step) : 0)).toLocaleString('en-US'), 19, false, 'ل.س');
+    }
   }
   if (isSYP) { p.dash(); p.pair('سعر الصرف', `$1 = ${inv.rate.toLocaleString('en-US')}`, 19, false, 'ل.س'); }
   if (inv.note) { p.dash(); p.right('ملاحظات:', 19, true); p.nl(28); p.wrapRight(inv.note, 20); }

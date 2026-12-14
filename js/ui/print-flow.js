@@ -7,7 +7,9 @@ import { drawInvoice, drawPayment, loadLogo } from '../receipt.js';
 export async function printOrShare({ invoice, payment, draw, name, title, previewOnly = false }) {
   const st = store.get();
   if (st.settings.logo) await loadLogo(st.settings);
-  const canvases = draw ? draw(st) : invoice ? [drawInvoice(invoice, st, 'SYP'), drawInvoice(invoice, st, 'USD')] : [drawPayment(payment, st)];
+  // copies printed for an invoice: both (SYP then USD), or one of them (half the time to send). Preview shows both.
+  const copies = previewOnly ? 'both' : st.settings.printCopies || 'both';
+  const canvases = draw ? draw(st) : invoice ? ['SYP', 'USD'].filter(c => copies === 'both' || copies === c).map(c => drawInvoice(invoice, st, c)) : [drawPayment(payment, st)];
   const base = draw ? name || 'report' : invoice ? `invoice-${invoice.no}` : 'payment';
   const helper = printer.getMode() === 'share';
   if (!previewOnly && helper && await printer.shareJoined(canvases, base)) return;
