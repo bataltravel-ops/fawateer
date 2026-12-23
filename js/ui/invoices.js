@@ -3,6 +3,7 @@ import { voidInvoice } from '../core/state.js';
 import { totalsUSD, totalsSYP } from '../core/invoice.js';
 import { fmtUSD, fmtSYP, usd2 } from '../core/money.js';
 import { printOrShare } from './print-flow.js';
+import { COPIES } from './invoice.js';
 import { groupLines } from '../core/brands.js';
 
 let q = '';
@@ -31,7 +32,9 @@ function invView(id) {
   if (!inv) return { title: 'غير موجودة', back: 'invoices', tab: 'more', html: '' };
   const cust = st.customers.find(c => c.id === inv.customerId);
   const u = totalsUSD(inv), s = totalsSYP(inv, st.settings.rounding);
-  const line = (l, sy, sign = '') => h`<div class="row"><span class="grow"><span class="title">${l.name}</span><span class="sub num">${l.qty} × ${fmtUSD(l.priceUSD)}</span></span>
+  // condition of an item taken back (older invoices have no mark: they counted as damaged)
+  const cond = d => h`<span class="sub">${d === false ? 'صالح للبيع (عاد إلى السيارة)' : 'تالف (يُسلَّم للمستودع)'}</span>`;
+  const line = (l, sy, sign = '', bad) => h`<div class="row"><span class="grow"><span class="title">${l.name}</span><span class="sub num">${l.qty} × ${fmtUSD(l.priceUSD)}</span>${sign ? cond(bad) : ''}</span>
     <span style="text-align:end"><span class="badge num">${sign}${fmtUSD(usd2(l.qty * l.priceUSD))}</span><span class="sub num">${sign}${fmtSYP(sy.totalSYP)}</span></span></div>`;
   const pair = (k, usd, syp, strong) => h`<div class="row"><span class="grow" style="${strong ? 'font-weight:600' : ''}">${k}</span><span style="text-align:end"><span class="badge num">${usd}</span><span class="sub num">${syp}</span></span></div>`;
   return {
@@ -40,12 +43,15 @@ function invView(id) {
         <div class="amt ${inv.voided ? 'voided' : ''}">${fmtUSD(u.total)}</div><div class="cap num">${fmtSYP(s.total)} · سعر الصرف ${inv.rate}</div>
         ${inv.renumberedFrom ? h`<div style="margin-top:8px"><span class="pill orange">طُبعت برقم #${inv.renumberedFrom} · تكرر الرقم</span></div>` : ''}
         ${inv.voided ? h`<div style="margin-top:8px"><span class="pill red">ملغاة${inv.voidReason ? ' · ' + inv.voidReason : ''}</span></div>` : ''}</div>
-      <div class="btn-row"><button class="btn" data-print>طباعة</button><button class="btn secondary" data-preview>عرض / مشاركة</button></div>
-      <p class="section-h">المواد</p>
+      <p class="section-h">طباعة</p>
+      <div class="btn-row" style="margin-top:0">${COPIES.map(([v, t]) => h`<button class="btn ${v === (st.settings.printCopies || 'both') ? '' : 'secondary'}" data-print="${v}">${t}</button>`)}</div>
+      <div class="btn-row" style="margin-top:0"><button class="btn secondary" data-preview>عرض / مشاركة كصورة</button></div>
+      ${inv.lines.length ? h`<p class="section-h">المواد</p>` : ''}
       ${(() => { const gs = groupLines(inv.lines.map((l, i) => ({ ...l, _s: s.lines[i] })));
         return gs.length > 1 ? gs.map(g => h`<p class="section-h" style="font-weight:600;color:var(--text)">${g.brand}</p><div class="group">${g.lines.map(l => line(l, l._s))}</div>`)
           : h`<div class="group">${inv.lines.map((l, i) => line(l, s.lines[i]))}</div>`; })()}
-      ${inv.returns?.length ? h`<p class="section-h">مرتجع</p><div class="group">${inv.returns.map((l, i) => line(l, s.returnLines[i], '-'))}</div>` : ''}
+      ${inv.returns?.length ? h`<p class="section-h">مرتجع</p><div class="group">${inv.returns.map((l, i) => line(l, s.returnLines[i], '-', l.damaged))}</div>` : ''}
+      ${inv.exchanges?.length ? h`<p class="section-h">تبديل (بدون قيمة)</p><div class="group">${inv.exchanges.map(l => h`<div class="row"><span class="grow"><span class="title">${l.name}</span>${cond(l.damaged)}</span><span class="badge num">${l.qty}${l.unit ? ' ' + l.unit : ''}</span></div>`)}</div>` : ''}
       ${inv.note ? h`<p class="section-h">ملاحظات</p><div class="group"><div class="row"><span class="grow" style="white-space:pre-wrap">${inv.note}</span></div></div>` : ''}
       <p class="section-h">الحساب</p>
       <div class="group">
@@ -59,7 +65,7 @@ function invView(id) {
       ${inv.voided ? '' : h`<div class="group" style="margin-top:28px"><button class="row danger" data-void>إلغاء الفاتورة</button></div>
       <p class="section-f">الإلغاء يعيد البضاعة إلى السيارة ويحذف المبلغ من دَين العميل. تبقى الفاتورة ظاهرة كملغاة.</p>`}`,
     mount(main) {
-      main.querySelector('[data-print]').onclick = () => printOrShare({ invoice: store.get().invoices.find(i => i.id === id) });
+      main.querySelectorAll('[data-print]').forEach(b => b.onclick = () => printOrShare({ invoice: store.get().invoices.find(i => i.id === id), copies: b.dataset.print }));
       main.querySelector('[data-preview]').onclick = () => printOrShare({ invoice: store.get().invoices.find(i => i.id === id), previewOnly: true });
       main.querySelector('[data-void]')?.addEventListener('click', () => {
         sheet({

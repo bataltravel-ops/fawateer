@@ -3,7 +3,7 @@
 import { imagesToPdf } from './core/pdf.js';
 import { dayReport, daySales } from './core/inventory.js';
 import { balances } from './core/ledger.js';
-import { totalsUSD } from './core/invoice.js';
+import { totalsUSD, totalsSYP } from './core/invoice.js';
 import { fmtUSD, fmtSYP, usd2 } from './core/money.js';
 import { shareOrDownload } from './db.js';
 import { brandSales } from './core/brands.js';
@@ -47,30 +47,55 @@ function doc(st, title, subtitle) {
 
   const api = {
     section(t) { need(110); y += 18; text(t, W - M, 28, { bold: true }); y += 22; },
+    need,
+    newPage() { newPage(); },
+    // dark heading bar of an invoice block: right text and left text
+    bar(rightT, leftT, { muted = false } = {}) {
+      const top = y, bh = 50;
+      x.fillStyle = muted ? '#e5e5ea' : '#dde3ee'; x.beginPath(); x.roundRect(M, top, W - 2 * M, bh, 10); x.fill();
+      y = top + 34; text(rightT, W - M - 14, 23, { bold: true, color: muted ? GREY : INK });
+      if (leftT) text(leftT, M + 14, 23, { bold: true, align: 'left', dir: 'rtl', color: muted ? GREY : INK });
+      y = top + bh + 6;
+    },
+    // a line of text, wrapped onto more lines when it is wider than the page
+    line(t, { color = INK, bold = false, size = 20 } = {}) {
+      font(size, bold);
+      const maxW = W - 2 * M - 16, out = [];
+      for (const para of String(t).split('\n')) {
+        let cur = '';
+        for (const w of para.split(' ')) { const next = cur ? cur + ' ' + w : w; if (cur && x.measureText(next).width > maxW) { out.push(cur); cur = w; } else cur = next; }
+        out.push(cur);
+      }
+      for (const l of out) { need(34); y += 24; text(fit(l, maxW), W - M - 8, size, { color, bold }); y += 10; }
+    },
     note(t, color = GREY) { need(50); y += 22; text(t, W - M, 21, { color }); y += 18; },
     // cols: [{ t: 'heading', w: fraction, num: true }] laid out right to left; rows: arrays of cells
-    table(cols, rows, { total } = {}) {
-      const width = W - 2 * M, rowH = 46, sum = cols.reduce((a, c) => a + c.w, 0);
+    table(cols, rows, { total, compact = false, title } = {}) {
+      const width = W - 2 * M, rowH = compact ? 38 : 46, fs = compact ? 19 : 21, sum = cols.reduce((a, c) => a + c.w, 0);
       const xs = []; let right = W - M;
       for (const c of cols) { const w = c.w / sum * width; xs.push({ right, w }); right -= w; }
       const drawRow = (cells, { head = false, bold = false, fill = null } = {}) => {
         const top = y;
         if (fill) { x.fillStyle = fill; x.fillRect(M, top, width, rowH); }
-        y = top + 31;
+        y = top + (compact ? 26 : 31);
         cells.forEach((v, i) => {
           const { right: r, w } = xs[i], c = cols[i];
           const cell = v && typeof v === 'object' ? v : { v };
-          font(21, head || bold || cell.bold);
+          font(fs, head || bold || cell.bold);
           const t = fit(cell.v, w - 16);
-          if (c.num && !head) text(t, r - 8, 21, { bold: bold || cell.bold, align: 'right', dir: 'ltr', color: cell.color || INK });
-          else text(t, r - 8, 21, { bold: head || bold || cell.bold, color: cell.color || INK });
+          if (c.num && !head) text(t, r - 8, fs, { bold: bold || cell.bold, align: 'right', dir: 'ltr', color: cell.color || INK });
+          else text(t, r - 8, fs, { bold: head || bold || cell.bold, color: cell.color || INK });
         });
         y = top + rowH;
         x.fillStyle = LINE; x.fillRect(M, y - 1, width, 1);
       };
       const header = () => drawRow(cols.map(c => c.t), { head: true, fill: HEAD });
       need(rowH * 2); header();
-      for (const r of rows) { if (y + rowH > H - M - 40) { newPage(); header(); } drawRow(r); }
+      // a row may be {cells, fill} for a sub-heading inside the table
+      for (const r of rows) {
+        if (y + rowH > H - M - 40) { newPage(); if (title) { y += 6; text(title + ' (تابع)', W - M, 20, { bold: true, color: GREY }); y += 16; } header(); }
+        if (Array.isArray(r)) drawRow(r); else drawRow(r.cells, { fill: r.fill });
+      }
       if (total) { need(rowH); drawRow(total, { bold: true, fill: HEAD }); }
       y += 14;
     },
@@ -105,6 +130,7 @@ async function toPdf(pages) {
   for (const c of pages) {
     const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.85));
     imgs.push({ jpeg: new Uint8Array(await blob.arrayBuffer()), width: c.width, height: c.height });
+    c.width = c.height = 0; // free the page's memory (long reports on the phone)
   }
   return new Blob([imagesToPdf(imgs)], { type: 'application/pdf' });
 }
@@ -161,17 +187,55 @@ export function dailyPages(st, day) {
       { total: ['المتبقي معك من نقد اليوم', fmtUSD(cb.totals.netUSD), fmtSYP(cb.totals.netSYP)] });
   }
 
+  // every invoice in detail
+  if (invs.length) {
+    d.section('تفاصيل الفواتير');
+    for (const i of invs) invoiceBlock(d, st, i);
+  }
+
+  // at the end: the day's stock movement, then what is left in the car
   const rows = dayReport(st, day);
-  d.section('جرد البضاعة');
+  const brandRows = list => list.flatMap((r, i) => [...(new Set(list.map(x => x.brand)).size > 1 && r.brand !== list[i - 1]?.brand ? [{ brandRow: r.brand }] : []), r]);
+  d.section('جرد البضاعة: حركة اليوم');
   if (rows.length) {
-    d.table([{ t: 'المادة', w: 4 }, { t: 'أول اليوم', w: 1.5, num: true }, { t: 'تحميل', w: 1.3, num: true }, { t: 'مبيع', w: 1.3, num: true }, { t: 'هدايا', w: 1.3, num: true },
-      { t: 'تبديل', w: 1.3, num: true }, { t: 'تالف', w: 1.3, num: true }, { t: 'تفريغ', w: 1.3, num: true }, { t: 'فرق', w: 1.2, num: true }, { t: 'المتوقع', w: 1.5, num: true }],
-      rows.flatMap((r, i) => [...(new Set(rows.map(x => x.brand)).size > 1 && r.brand !== rows[i - 1]?.brand ? [{ brandRow: r.brand }] : []), r]).map(r => r.brandRow ? [{ v: r.brandRow, bold: true }, '', '', '', '', '', '', '', '', ''] : [r.name, String(r.opening.good), dash(r.load), dash(r.sold), dash(r.gift), dash(r.exchange), dash(r.damage), dash(r.unloadGood),
-        r.adjust ? { v: (r.adjust > 0 ? '+' : '') + r.adjust, color: r.adjust < 0 ? RED : INK } : '', { v: String(r.expected.good), bold: true }]));
-    const dmg = rows.filter(r => r.expected.damaged > 0);
-    if (dmg.length) d.note('تالف/منتهي في السيارة يجب تسليمه للمستودع: ' + dmg.map(r => `${r.name} ${r.expected.damaged}`).join('، '));
-  } else d.note('لا توجد حركة بضاعة في هذا اليوم.');
+    d.table([{ t: 'المادة', w: 3.4 }, { t: 'البداية', w: 1.4, num: true }, { t: 'تحميل', w: 1.3, num: true }, { t: 'مبيع', w: 1.2, num: true }, { t: 'مرتجع', w: 1.3, num: true }, { t: 'هدايا', w: 1.3, num: true },
+      { t: 'تبديل', w: 1.3, num: true }, { t: 'تالف', w: 1.2, num: true }, { t: 'تفريغ', w: 1.3, num: true }, { t: 'فرق', w: 1.1, num: true }, { t: 'المتوقع', w: 1.6, num: true }],
+      brandRows(rows).map(r => r.brandRow ? [{ v: r.brandRow, bold: true }, '', '', '', '', '', '', '', '', '', ''] : [r.name, String(r.opening.good), dash(r.load), dash(r.sold), r.returnsGood ? '+' + r.returnsGood : '', dash(r.gift), dash(r.exchange), dash(r.damage), dash(r.unloadGood),
+        r.adjust ? { v: (r.adjust > 0 ? '+' : '') + r.adjust, color: r.adjust < 0 ? RED : INK } : '', { v: String(r.expected.good), bold: true }]), { title: 'جرد البضاعة' });
+    d.note('مرتجع = المرتجع الصالح للبيع (عاد إلى البضاعة). تبديل = تبديل أُخذت قطعته تالفة.');
+    d.note('المرتجع التالف والقطع التالفة من التبديل تُحسب في "تالف / منتهي".');
+    const left = rows.filter(r => r.expected.good || r.expected.damaged);
+    d.section('الباقي في السيارة آخر اليوم');
+    if (left.length) {
+      d.table([{ t: 'المادة', w: 5 }, { t: 'الوحدة', w: 1.6 }, { t: 'صالح للبيع', w: 1.8, num: true }, { t: 'تالف / منتهي', w: 1.8, num: true }],
+        brandRows(left).map(r => r.brandRow ? [{ v: r.brandRow, bold: true }, '', '', ''] : [r.name, r.unit || '', { v: String(r.expected.good), bold: true, color: r.expected.good < 0 ? RED : INK }, r.expected.damaged ? { v: String(r.expected.damaged), color: RED } : '']),
+        { title: 'الباقي في السيارة' });
+      if (left.some(r => r.expected.good < 0)) d.note('رقم سالب = بيع أكثر من المحمّل. سجّل التحميل الناقص أو اعمل جرداً من صفحة السيارة.');
+      if (left.some(r => r.expected.damaged > 0)) d.note('التالف/المنتهي يُسلَّم للمستودع عند التفريغ.');
+    } else d.note('السيارة فارغة.');
+  } else d.note('لا توجد بضاعة ولا حركة في هذا اليوم.');
   return d.finish();
+}
+
+// one invoice: heading bar, its lines (sales, returns in red, exchanges), then totals and payment
+function invoiceBlock(d, st, i) {
+  const t = totalsUSD(i), sy = totalsSYP(i, st.settings.rounding);
+  const time = i.date.slice(11, 16), cust = custName(st, i.customerId);
+  d.need(50 + 38 * Math.min(4, 2 + i.lines.length));
+  d.bar(`فاتورة #${i.no} · ${cust}`, i.voided ? `ملغاة · ${time}` : time, { muted: i.voided });
+  const cond = l => l.damaged === false ? ' (صالح)' : ' (تالف)';
+  const rows = [
+    ...i.lines.map((l, k) => [l.name, `${l.qty}${l.unit ? ' ' + l.unit : ''}`, fmtUSD(l.priceUSD), fmtUSD(usd2(l.qty * l.priceUSD)), fmtSYP(sy.lines[k].totalSYP)]),
+    ...(i.returns || []).map((l, k) => [{ v: 'مرتجع: ' + l.name + cond(l), color: RED }, { v: `${l.qty}${l.unit ? ' ' + l.unit : ''}`, color: RED }, { v: fmtUSD(l.priceUSD), color: RED }, { v: '-' + fmtUSD(usd2(l.qty * l.priceUSD)), color: RED }, { v: '-' + fmtSYP(sy.returnLines[k].totalSYP), color: RED }]),
+    ...(i.exchanges || []).map(l => [{ v: 'تبديل: ' + l.name + cond(l), color: GREY }, { v: `${l.qty}${l.unit ? ' ' + l.unit : ''}`, color: GREY }, { v: 'بدون قيمة', color: GREY }, '', '']),
+  ];
+  d.table([{ t: 'المادة', w: 5 }, { t: 'الكمية', w: 1.4 }, { t: 'السعر', w: 1.5, num: true }, { t: 'المجموع $', w: 1.7, num: true }, { t: 'المجموع ل.س', w: 2.2, num: true }], rows, { compact: true, title: `فاتورة #${i.no}`,
+    total: ['الإجمالي' + (t.discount ? ` (بعد خصم ${i.discountPct}%: -${fmtUSD(t.discount)})` : ''), '', '', fmtUSD(t.total), fmtSYP(sy.total)] });
+  const left = Math.max(0, usd2(t.total - t.paid));
+  const paid = [dash(i.paidUSD) && fmtUSD(i.paidUSD), dash(i.paidSYP) && fmtSYP(i.paidSYP)].filter(Boolean).join(' + ') || 'لا شيء';
+  if (!i.voided) d.line(`المدفوع: ${paid}${left > 0.005 ? `   ·   الباقي ديناً: ${fmtUSD(left)}` : '   ·   مدفوعة بالكامل'}`, { color: left > 0.005 ? RED : INK, bold: true });
+  if (i.note) d.line('ملاحظة: ' + i.note, { color: GREY });
+  d.line('', { size: 8 });
 }
 
 export function balancesPages(st) {
@@ -227,6 +291,9 @@ export async function shareCash(st, from, to = from) {
   await shareOrDownload(await toPdf(cashPages(st, from, to)), from === to ? `الحركة-المالية-${from}.pdf` : `الحركة-المالية-${from}-${to}.pdf`);
 }
 
+export const dailyName = day => `تقرير-مبيعات-${day}.pdf`;
+// built ahead, so the share button can open the share sheet straight from the tap
+export async function dailyPdf(st, day) { return toPdf(dailyPages(st, day)); }
 export async function shareDaily(st, day) { await shareOrDownload(await toPdf(dailyPages(st, day)), `تقرير-مبيعات-${day}.pdf`); }
 export async function shareBalances(st) {
   const d = new Date(), day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;

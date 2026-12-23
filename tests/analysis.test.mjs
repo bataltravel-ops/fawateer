@@ -62,3 +62,14 @@ test('no history: empty analysis', () => {
   assert.equal(a.summary.visits, 0);
   assert.deepEqual(a.advice, []);
 });
+
+test('analysis counts sales, invoice returns, invoice exchanges and old car exchanges, and shows them apart', () => {
+  let s = history();
+  s = addInvoice(s, draft({ date: '2026-12-07T11:00:00', lines: [], returns: [], exchanges: [{ productId: 'p2', name: 'p2', unit: '', qty: 2, damaged: true }], paidUSD: 0, paidSYP: 0 })).state;
+  s = addMoves(s, [{ date: '2026-12-06T10:05:00', type: 'exchange', productId: 'p2', qty: 1, customerId: 'c1' }]);
+  const a = customerAnalysis(s, 'c1');
+  const p1 = a.products.find(p => p.productId === 'p1'), p2 = a.products.find(p => p.productId === 'p2');
+  assert.equal(p1.returned, 12); assert.equal(p1.exchanged, 0);
+  assert.equal(p2.exchanged, 3); assert.equal(p2.back, 3);
+  assert.equal(a.summary.returned, 12); assert.equal(a.summary.exchanged, 3);
+});

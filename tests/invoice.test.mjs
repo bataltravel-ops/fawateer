@@ -75,3 +75,13 @@ test('nothing paid: SYP remaining equals the SYP total exactly (no rounding gap)
   const t = totalsSYP(big());
   assert.equal(t.left, t.total);
 });
+
+test('exchanges have no money effect; exchange-only invoice is valid but needs a customer', async () => {
+  const { validateInvoice, totalsUSD } = await import('../js/core/invoice.js');
+  const ex = [{ productId: 'x', name: 'x', unit: '', qty: 3, damaged: true }];
+  const inv = { rate: 100, discountPct: 0, lines: [], returns: [], exchanges: ex, paidUSD: 0, paidSYP: 0, customerId: 'c1' };
+  assert.equal(validateInvoice(inv), null);
+  assert.equal(totalsUSD(inv).total, 0);
+  assert.equal(validateInvoice({ ...inv, customerId: null }), 'اختر العميل للتبديل');
+  assert.equal(validateInvoice({ ...inv, exchanges: [] }), 'أضف مادة واحدة على الأقل');
+});

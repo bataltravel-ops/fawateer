@@ -38,7 +38,7 @@ function car() {
   const last = lastUnload(st);
   return {
     title: 'السيارة',
-    html: h`<div class="tiles">${['load', 'damage', 'exchange', 'gift', 'count', 'unload'].map(tile)}</div>
+    html: h`<div class="tiles">${['load', 'damage', 'gift', 'count', 'unload'].map(tile)}</div>
       <p class="section-h">الموجود الآن في السيارة</p>
       ${withStock.length ? h`<div class="group"><table class="tbl"><thead><tr><th>المادة</th><th>صالح</th><th>تالف/منتهي</th></tr></thead><tbody>
         ${withBrandHeads(withStock, b => h`<tr class="brand-row"><td colspan="3">${b}</td></tr>`).map(({ p, head }) => head || h`<tr><td>${productLabel(p)}</td><td class="${stock[p.id].good < 0 ? 'neg' : ''}"><b>${stock[p.id].good}</b></td><td class="dmg">${stock[p.id].damaged || ''}</td></tr>`)}

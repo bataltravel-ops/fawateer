@@ -90,3 +90,25 @@ test('productEvents shows who bought and who returned one product on a day', asy
   assert.equal(c.sold, 5); assert.equal(c.returnsIn, 1); assert.equal(c.exchange, 2); assert.equal(c.gift, 1);
   assert.ok(r.events.find(e => e.field === 'sold').invoice.no);
 });
+
+test('returns/exchanges on the invoice: resellable goes back to good stock, damaged to the damaged pile', async () => {
+  const { productEvents } = await import('../js/core/inventory.js');
+  let s = base();
+  s = addMoves(s, [{ date: D1 + 'T07:00:00', type: 'load', productId: 'p1', qty: 10 }]);
+  const L = (qty, damaged) => ({ productId: 'p1', name: 'سكر', unit: 'كيس', qty, priceUSD: 2, damaged });
+  s = addInvoice(s, draft({ date: D1 + 'T09:00:00', lines: [L(4)], returns: [L(2, false), L(1, true)], exchanges: [{ productId: 'p1', name: 'سكر', unit: 'كيس', qty: 3, damaged: true }, { productId: 'p1', name: 'سكر', unit: 'كيس', qty: 2, damaged: false }] })).state;
+  // good: 10 - 4 sold + 2 resellable return - 3 damaged exchange (fresh given) = 5 ; damaged: 1 return + 3 exchange = 4
+  assert.deepEqual(stockAt(s, D2), { p1: { good: 5, damaged: 4 } });
+  const row = dayReport(s, D1)[0];
+  assert.equal(row.returnsGood, 2); assert.equal(row.exchange, 3); assert.equal(row.exchangeGood, 2);
+  assert.deepEqual(row.expected, { good: 5, damaged: 4 });
+  const c = productEvents(s, 'p1', D1).customers[0];
+  assert.equal(c.returnsIn, 3); assert.equal(c.exchange, 5);
+  // old invoices without the mark still count returns as damaged
+  let o = base();
+  o = addInvoice(o, draft({ date: D1 + 'T09:00:00', lines: [], returns: [{ productId: 'p1', qty: 2, priceUSD: 2 }] })).state;
+  assert.deepEqual(stockAt(o, D2).p1, { good: 0, damaged: 2 });
+  // voiding the invoice reverses everything
+  s = { ...s, invoices: s.invoices.map(i => ({ ...i, voided: true })) };
+  assert.deepEqual(stockAt(s, D2), { p1: { good: 10, damaged: 0 } });
+});

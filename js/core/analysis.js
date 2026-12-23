@@ -25,6 +25,7 @@ export function customerAnalysis(state, customerId, { from = '0000-00-00', to = 
     v.invoices.push(inv);
     for (const l of inv.lines) { add(v.sold, l.productId, l.qty); v.totalUSD += l.qty * l.priceUSD; }
     for (const l of inv.returns || []) { add(v.returned, l.productId, l.qty); v.returnUSD += l.qty * (l.priceUSD || 0); }
+    for (const l of inv.exchanges || []) add(v.exchanged, l.productId, l.qty);
   }
   for (const m of state.moves) {
     if (m.voided || m.customerId !== customerId || !inRange(m.date)) continue;
@@ -40,9 +41,11 @@ export function customerAnalysis(state, customerId, { from = '0000-00-00', to = 
 
   const ids = new Set(visits.flatMap(v => [...Object.keys(v.sold), ...Object.keys(v.returned), ...Object.keys(v.exchanged)]));
   const products = sortProducts(state.products.filter(p => ids.has(p.id))).map(p => {
-    const per = visits.map(v => ({ day: v.day, sold: v.sold[p.id] || 0, back: (v.returned[p.id] || 0) + (v.exchanged[p.id] || 0) }))
+    // back = returned (on invoices, money taken off) + exchanged (swapped for a fresh one, no money): both are goods the customer did not sell
+    const per = visits.map(v => { const ret = v.returned[p.id] || 0, exch = v.exchanged[p.id] || 0; return { day: v.day, sold: v.sold[p.id] || 0, returned: ret, exchanged: exch, back: ret + exch }; })
       .filter(x => x.sold || x.back);
     const sold = per.reduce((a, x) => a + x.sold, 0), back = per.reduce((a, x) => a + x.back, 0);
+    const returned = per.reduce((a, x) => a + x.returned, 0), exchanged = per.reduce((a, x) => a + x.exchanged, 0);
     const withSale = per.filter(x => x.sold);
     const avg = withSale.length ? sold / withSale.length : 0;
     // what the customer really sells per day: goods given before the last visit, minus what came back, over the days they covered
@@ -55,12 +58,13 @@ export function customerAnalysis(state, customerId, { from = '0000-00-00', to = 
     }
     const suggest = perDay != null && interval ? Math.max(1, Math.round(perDay * interval)) : null;
     const rate = sold ? back / sold : (back ? 1 : 0);
-    return { productId: p.id, name: productLabel(p), unit: p.unit || '', sold, back, rate, visits: withSale.length, avg, perDay, suggest, per };
+    return { productId: p.id, name: productLabel(p), unit: p.unit || '', sold, back, returned, exchanged, rate, visits: withSale.length, avg, perDay, suggest, per };
   });
 
   const sold = products.reduce((a, p) => a + p.sold, 0), back = products.reduce((a, p) => a + p.back, 0);
+  const returned = products.reduce((a, p) => a + p.returned, 0), exchanged = products.reduce((a, p) => a + p.exchanged, 0);
   const summary = {
-    visits: saleVisits.length, first, last, interval, sold, back, rate: sold ? back / sold : 0,
+    visits: saleVisits.length, first, last, interval, sold, back, returned, exchanged, rate: sold ? back / sold : 0,
     totalUSD: usd2(visits.reduce((a, v) => a + v.totalUSD, 0)), returnUSD: usd2(visits.reduce((a, v) => a + v.returnUSD, 0)),
     enough: saleVisits.length >= MIN_VISITS,
   };

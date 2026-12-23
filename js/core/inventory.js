@@ -6,7 +6,7 @@ import { totalsUSD } from './invoice.js';
 const dayOf = d => d.slice(0, 10);
 
 function blankRow() {
-  return { load: 0, sold: 0, gift: 0, exchange: 0, damage: 0, returnsIn: 0, unloadGood: 0, unloadDamaged: 0, adjust: 0 };
+  return { load: 0, sold: 0, gift: 0, exchange: 0, exchangeGood: 0, damage: 0, returnsIn: 0, returnsGood: 0, unloadGood: 0, unloadDamaged: 0, adjust: 0 };
 }
 
 // Every stock event as {date, productId, field, qty, customerId?, invoice?, move?}
@@ -15,7 +15,9 @@ function events(state) {
   for (const inv of state.invoices) {
     if (inv.voided) continue;
     for (const l of inv.lines) out.push({ date: inv.date, productId: l.productId, field: 'sold', qty: l.qty, customerId: inv.customerId, invoice: inv });
-    for (const l of inv.returns || []) out.push({ date: inv.date, productId: l.productId, field: 'returnsIn', qty: l.qty, customerId: inv.customerId, invoice: inv });
+    // returns and exchanges are marked resellable (damaged: false) or damaged; older invoices had no mark and counted as damaged
+    for (const l of inv.returns || []) out.push({ date: inv.date, productId: l.productId, field: l.damaged === false ? 'returnsGood' : 'returnsIn', qty: l.qty, customerId: inv.customerId, invoice: inv });
+    for (const l of inv.exchanges || []) out.push({ date: inv.date, productId: l.productId, field: l.damaged === false ? 'exchangeGood' : 'exchange', qty: l.qty, customerId: inv.customerId, invoice: inv });
   }
   for (const m of state.moves) {
     if (m.voided) continue;
@@ -26,8 +28,8 @@ function events(state) {
 }
 
 export const FIELD_LABELS = {
-  load: 'تحميل من المستودع', sold: 'مبيع', returnsIn: 'مرتجع تالف (مع فاتورة)', gift: 'هدية',
-  exchange: 'تبديل منتهي (أخذنا منتهي وأعطينا جديد)', damage: 'تالف في السيارة',
+  load: 'تحميل من المستودع', sold: 'مبيع', returnsIn: 'مرتجع تالف (مع فاتورة)', returnsGood: 'مرتجع صالح للبيع (مع فاتورة)', gift: 'هدية',
+  exchange: 'تبديل (أخذنا تالفاً وأعطينا جديداً)', exchangeGood: 'تبديل (القطعة المأخوذة صالحة للبيع)', damage: 'تالف في السيارة',
   unloadGood: 'تفريغ صالح في المستودع', unloadDamaged: 'تسليم تالف للمستودع', adjust: 'تصحيح جرد',
 };
 
@@ -39,7 +41,8 @@ export function productEvents(state, productId, from, to = from) {
   for (const e of list) {
     if (!e.customerId) continue;
     const c = per.get(e.customerId) || { customerId: e.customerId, sold: 0, returnsIn: 0, exchange: 0, gift: 0 };
-    if (e.field in c) c[e.field] += e.qty;
+    const k = { returnsGood: 'returnsIn', exchangeGood: 'exchange' }[e.field] || e.field;
+    if (k in c) c[k] += e.qty;
     per.set(e.customerId, c);
   }
   return { events: list, customers: [...per.values()].sort((a, b) => b.sold - a.sold) };
@@ -53,6 +56,8 @@ function apply(st, e) {
     case 'adjust': s.good += e.qty; break;
     case 'exchange': case 'damage': s.good -= e.qty; s.damaged += e.qty; break;
     case 'returnsIn': s.damaged += e.qty; break;
+    case 'returnsGood': s.good += e.qty; break; // taken back in sellable condition: sold again from the car
+    case 'exchangeGood': break;                 // gave a fresh one, took back a sellable one: no change
     case 'unloadDamaged': s.damaged -= e.qty; break;
   }
 }

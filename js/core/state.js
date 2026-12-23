@@ -14,7 +14,7 @@ export function emptyState() {
 }
 
 export function addInvoice(state, draft) {
-  const invoice = { returns: [], paidUSD: 0, paidSYP: 0, ...draft, id: uid(), no: state.settings.nextInvoiceNo, voided: false, voidReason: '', u: now() };
+  const invoice = { returns: [], exchanges: [], paidUSD: 0, paidSYP: 0, ...draft, id: uid(), no: state.settings.nextInvoiceNo, voided: false, voidReason: '', u: now() };
   return {
     state: { ...state, invoices: [...state.invoices, invoice], settings: { ...state.settings, nextInvoiceNo: state.settings.nextInvoiceNo + 1, u: now() } },
     invoice,

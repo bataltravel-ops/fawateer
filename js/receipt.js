@@ -122,6 +122,16 @@ function balanceLines(p, bal, title) {
   if (bal.syp > 0.5) p.pair('', Math.round(bal.syp).toLocaleString('en-US'), 21, true, 'ل.س');
 }
 
+// Whole balance in SYP after this invoice: SYP debt + USD debt converted at the invoice's rate.
+// This invoice's own remaining is taken exactly as printed above it (no rounding gap).
+export function balanceSYP(bal, inv, U, T, step) {
+  const thisLeft = Math.max(0, usd2(U.total - U.paid));
+  let usdPart;
+  if (bal.usd > 0.005 && thisLeft > 0.005 && bal.usd >= thisLeft - 0.005) usdPart = T.left + toSYP(Math.max(0, usd2(bal.usd - thisLeft)), inv.rate, step);
+  else usdPart = Math.sign(bal.usd) * toSYP(Math.abs(bal.usd), inv.rate, step);
+  return (bal.syp || 0) + usdPart;
+}
+
 export function drawInvoice(inv, st, currency) {
   const p = pen(st.settings);
   const step = inv.rounding ?? st.settings.rounding ?? 1;
@@ -150,6 +160,11 @@ export function drawInvoice(inv, st, currency) {
   });
   else lines.forEach(l => item(l));
   if (rets.length) { p.dots(); p.right('مرتجع:', 20, true); p.nl(28); rets.forEach(l => item(l, '-')); }
+  // exchanges: same product taken back and given fresh; listed so the customer sees them, no money
+  if (inv.exchanges?.length) {
+    p.dots(); p.right('تبديل (بدون قيمة):', 20, true); p.nl(28);
+    for (const l of inv.exchanges) { p.right(l.name, 21, true); p.amount(String(l.qty), l.unit || '', 21, true); p.nl(30); }
+  }
   p.dash();
   const cur = isSYP ? 'ل.س' : '';
   const t = isSYP ? T : U;
@@ -161,17 +176,17 @@ export function drawInvoice(inv, st, currency) {
   p.pair('المدفوع', money(paid), 21, false, cur);
   const left = isSYP ? T.left : Math.max(0, usd2(U.total - U.paid));
   p.pair('الباقي', money(left), 21, true, cur);
-  if (cust && !inv.voided) {
+  // customer's total balance (switch in settings). The SYP copy shows it in SYP only, so the rate is not given away.
+  if (cust && !inv.voided && st.settings.showBalance !== false) {
     const bal = runningBalance(st, cust.id, inv.id);
     p.dash();
-    balanceLines(p, bal, 'الرصيد الكلي على العميل');
-    // in SYP: this invoice's remaining exactly as printed above, plus any earlier USD debt converted
-    if (isSYP && bal.syp <= 0.5 && bal.usd > 0.005) {
-      const before = usd2(bal.usd - Math.max(0, U.total - U.paid));
-      p.pair('ما يعادل', Math.round(T.left + (before > 0.005 ? toSYP(before, inv.rate, step) : 0)).toLocaleString('en-US'), 19, false, 'ل.س');
-    }
+    if (isSYP) {
+      const v = balanceSYP(bal, inv, U, T, step);
+      if (v < -0.5) p.pair('رصيد لصالح العميل', Math.round(-v).toLocaleString('en-US'), 21, true, 'ل.س');
+      else p.pair('الرصيد الكلي على العميل', Math.round(Math.max(0, v)).toLocaleString('en-US'), 21, true, 'ل.س');
+    } else balanceLines(p, bal, 'الرصيد الكلي على العميل');
   }
-  if (isSYP) { p.dash(); p.pair('سعر الصرف', `$1 = ${inv.rate.toLocaleString('en-US')}`, 19, false, 'ل.س'); }
+  if (isSYP && st.settings.showRateSYP) { p.dash(); p.pair('سعر الصرف', `$1 = ${inv.rate.toLocaleString('en-US')}`, 19, false, 'ل.س'); }
   if (inv.note) { p.dash(); p.right('ملاحظات:', 19, true); p.nl(28); p.wrapRight(inv.note, 20); }
   p.nl(8); p.center('شكراً لتعاملكم', 21, true); p.nl(30);
   return p.finish();

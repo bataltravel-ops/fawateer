@@ -36,7 +36,8 @@ export function totalsSYP(inv, step = 1) {
 }
 
 export function validateInvoice(inv) {
-  if (!inv.lines.length && !(inv.returns || []).length) return 'أضف مادة واحدة على الأقل';
+  if (!inv.lines.length && !(inv.returns || []).length && !(inv.exchanges || []).length) return 'أضف مادة واحدة على الأقل';
+  if ((inv.exchanges || []).length && !inv.customerId) return 'اختر العميل للتبديل';
   if (!inv.customerId) {
     const t = totalsUSD(inv);
     if (t.paid + 0.005 < t.total) return 'العميل النقدي يجب أن يدفع كامل المبلغ';

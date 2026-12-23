@@ -100,7 +100,7 @@ assert.match(await page.textContent('#view'), /بعد خصم المدفوع/);
 // 5. product detail from the inventory table
 await page.click(`a[href="#/prod/k55/${today}"]`); await wait(400);
 const pd = await page.textContent('#view');
-assert.match(pd, /حسب العميل/); assert.match(pd, /سوبر ماركت الأمل/); assert.match(pd, /مبيع · سوبر ماركت الأمل/); assert.match(pd, /تبديل منتهي/);
+assert.match(pd, /حسب العميل/); assert.match(pd, /سوبر ماركت الأمل/); assert.match(pd, /مبيع · سوبر ماركت الأمل/); assert.match(pd, /تبديل \(أخذنا تالفاً/);
 await shot('product-day');
 
 // 2. unload: everything to 0 (b1 sold without load -> corrected), report printed

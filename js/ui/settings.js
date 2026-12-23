@@ -213,7 +213,7 @@ function printerView() {
         <div class="field"><label>حجم الخط</label><select data-text>
           ${[['normal', 'عادي'], ['small', 'أصغر (الفاتورة أقصر وتُرسل أسرع)']].map(([v, t]) => h`<option value="${v}" ${(store.get().settings.printText || 'normal') === v ? 'selected' : ''}>${t}</option>`)}
         </select></div>
-        <div class="field"><label>نسخ الفاتورة</label><select data-copies>
+        <div class="field"><label>النسخة الافتراضية</label><select data-copies>
           ${[['both', 'نسختان: سوري ودولار'], ['SYP', 'نسخة السوري فقط'], ['USD', 'نسخة الدولار فقط']].map(([v, t]) => h`<option value="${v}" ${(store.get().settings.printCopies || 'both') === v ? 'selected' : ''}>${t}</option>`)}
         </select></div>
         <div class="field"><label>سرعة الطباعة</label><select data-speed>
@@ -221,6 +221,11 @@ function printerView() {
         </select></div>
       </div>
       <p class="section-f">لطباعة أسرع: ورق 58 ملم، وحجم خط "أصغر"، ونسخة واحدة. ورق 80 ملم بخط عادي يرسل ضعف البيانات تقريباً. "سرعة الطباعة" تخص الطباعة المباشرة بالبلوتوث: جرّب "سريعة" مع صفحة التجربة، وإن خرجت الطباعة ناقصة أو مشوّهة اختر "عادية" أو "بطيئة".</p>
+      <p class="section-h">الفاتورة المطبوعة</p>
+      <div class="group">
+        <label class="row"><span class="grow">رصيد العميل الكلي على الفاتورة<span class="sub">في الفاتورة السورية يظهر بالليرة فقط</span></span><input type="checkbox" data-flag="showBalance" ${store.get().settings.showBalance !== false ? 'checked' : ''} style="width:22px;height:22px"></label>
+        <label class="row"><span class="grow">سعر الصرف على الفاتورة السورية</span><input type="checkbox" data-flag="showRateSYP" ${store.get().settings.showRateSYP ? 'checked' : ''} style="width:22px;height:22px"></label>
+      </div>
       <pre data-diag hidden style="white-space:pre-wrap;direction:rtl;text-align:right;font:13px/1.5 ui-monospace,monospace;background:var(--cell);border:1px solid var(--red);color:var(--text);border-radius:12px;margin:12px 16px;padding:12px"></pre>
       ${printer.getMode() === 'share' ? h`<button class="btn" data-helper-test>تجربة: إرسال صفحة إلى التطبيق المساعد</button>
           <p class="section-f" style="font-size:15px;line-height:1.5">عند حفظ الفاتورة تفتح نافذة المشاركة ومعها الفاتورة كصورة واحدة (نسخة الليرة ثم نسخة الدولار، وبينهما خط للقص). اختر منها تطبيق الطباعة، مثل <b>BR RawPrinter</b>، ثم اطبع.<br><br>هذا الوضع يعمل من Safari أيضاً، ولا يحتاج Bluefy.</p>`
@@ -241,6 +246,7 @@ function printerView() {
       });
       main.querySelector('[data-mode]').onchange = e => { printer.setMode(e.target.value); toast('تم الحفظ'); render(); };
       main.querySelector('[data-paper]').onchange = e => { store.set(st => setSettings(st, { paperWidth: Number(e.target.value) }), { render: false }); toast('تم الحفظ. اطبع صفحة تجربة للتأكد'); };
+      main.querySelectorAll('[data-flag]').forEach(c => c.onchange = () => { store.set(st => setSettings(st, { [c.dataset.flag]: c.checked }), { render: false }); toast('تم الحفظ'); });
       main.querySelector('[data-text]').onchange = e => { store.set(st => setSettings(st, { printText: e.target.value }), { render: false }); toast('تم الحفظ. اطبع صفحة تجربة للتأكد'); };
       main.querySelector('[data-copies]').onchange = e => { store.set(st => setSettings(st, { printCopies: e.target.value }), { render: false }); toast('تم الحفظ'); };
       main.querySelector('[data-speed]').onchange = e => { printer.setSpeed(e.target.value); toast('تم الحفظ'); };

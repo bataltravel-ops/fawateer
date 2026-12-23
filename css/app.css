@@ -188,3 +188,14 @@ input::-webkit-outer-spin-button, input::-webkit-inner-spin-button { -webkit-app
 .tbl tr.brand-row td { font-weight: 700; background: var(--fill); }
 .group:empty { display: none; }
 .tbl a.plink { color: var(--blue); text-decoration: none; }
+/* condition of an item taken back: resellable (green) or damaged (orange) */
+.cond { border: 0; border-radius: 10px; padding: 2px 9px; margin-inline-start: 6px; font-size: 12px; font-weight: 600; background: color-mix(in srgb, var(--green) 16%, transparent); color: var(--green); }
+.cond.bad { background: color-mix(in srgb, var(--orange) 18%, transparent); color: var(--orange); }
+.report-banner { display: block; margin: 8px 16px 0; padding: 12px 14px; border-radius: 12px; background: color-mix(in srgb, var(--orange) 16%, var(--cell)); color: var(--text); text-decoration: none; font-size: 15px; }
+.report-banner b { color: var(--blue); }
+.btn.big-send { font-size: 19px; padding: 18px; background: #25D366; }
+.btn.big-send:disabled { background: var(--fill); color: var(--grey, #8e8e93); }
+.report-banner { display: block; margin: 8px 16px 0; padding: 12px 14px; border-radius: 12px; background: color-mix(in srgb, var(--orange) 16%, var(--cell)); color: var(--text); text-decoration: none; font-size: 15px; }
+.report-banner b { color: var(--blue); }
+.btn.big-send { font-size: 19px; padding: 18px; background: #25D366; }
+.btn.big-send:disabled { background: var(--fill); color: #8e8e93; }
