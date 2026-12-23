@@ -5,7 +5,7 @@ import { mergeState } from './core/merge.js';
 import { undoOps, applyUndo } from './core/undo.js';
 import * as sync from './sync.js';
 
-export const VERSION = 17; // keep equal to the number in sw.js CACHE
+export const VERSION = 18; // keep equal to the number in sw.js CACHE
 
 // ---------- HTML helper ----------
 class Raw { constructor(s) { this.s = s; } toString() { return this.s; } }
@@ -173,6 +173,12 @@ export function editRate() {
 
 let banner = () => ''; // reminder shown on top of every page (set by the send-report view)
 export const setBanner = f => { banner = f; };
+// without sync the data lives only on this phone: remind to save a backup file every 3 days
+export function backupDue(st, now = Date.now()) {
+  if (sync.isOn() || !st.invoices.length) return false;
+  return now - Number(localStorage.getItem('lastBackupAt') || 0) > 3 * 86400000;
+}
+const backupBanner = st => backupDue(st) ? h`<a class="report-banner backup" href="#/backup">💾 بياناتك على هذا الهاتف فقط ولم تحفظ نسخة احتياطية منذ أيام · <b>احفظ الآن</b></a>` : '';
 let current = null;
 export function render() {
   if (!state) return;
@@ -187,7 +193,7 @@ export function render() {
   main.className = v.footer ? 'with-footer' : '';
   // fresh page element each render so view listeners never pile up
   const page = document.createElement('div');
-  page.innerHTML = out(h`${name === 'send-report' ? '' : banner(state)}${v.largeTitle === false ? '' : h`<h1 class="large-title">${v.title}</h1>`}${v.html}`);
+  page.innerHTML = out(h`${name === 'send-report' ? '' : banner(state)}${name === 'backup' ? '' : backupBanner(state)}${v.largeTitle === false ? '' : h`<h1 class="large-title">${v.title}</h1>`}${v.html}`);
   main.replaceChildren(page);
   document.getElementById('tabbar').innerHTML = TABS.map(([r, label, ic]) =>
     `<a href="#/${r}" class="${r === tab ? 'on' : ''}">${icons[ic]}<span>${label}</span></a>`).join('');
@@ -210,6 +216,8 @@ window.addEventListener('unhandledrejection', e => toast('خطأ: ' + (e.reason?
 
 async function start() {
   state = await db.load();
+  // ask the browser to keep this app's data permanently (not cleared when the phone needs space)
+  navigator.storage?.persist?.().catch(() => {});
   const views = await Promise.all(['settings', 'products', 'customers', 'invoice', 'car', 'reports', 'invoices', 'cash', 'analysis', 'send-report']
     .map(n => import(`./ui/${n}.js`).catch(e => { console.error(n, e); return null; })));
   views.forEach(m => m?.register?.());

@@ -36,7 +36,7 @@ await page.evaluate(async ({ today }) => {
 await page.reload(); await page.waitForSelector('.tabbar a');
 
 // banner after 9 PM? not yet: no invoice today
-assert.equal(await page.isVisible('.report-banner'), false);
+assert.equal(await page.isVisible('.report-banner:not(.backup)'), false);
 
 // car page: no exchange tile any more
 await page.goto(APP + '#/car'); await wait(300);
@@ -125,8 +125,8 @@ assert.equal(balSYP, 300000);
 
 // 5. after 9 PM with an invoice today: banner, send-report page builds the PDF
 await page.goto(APP + '#/reports'); await wait(300);
-assert.equal(await page.isVisible('.report-banner'), true);
-await page.click('.report-banner'); await wait(300);
+assert.equal(await page.isVisible('.report-banner:not(.backup)'), true);
+await page.click('.report-banner:not(.backup)'); await wait(300);
 await page.waitForSelector('[data-send]:not([disabled])', { timeout: 20000 });
 assert.equal(await page.textContent('[data-send]'), 'إرسال التقرير عبر واتساب');
 assert.match(await page.textContent('#view'), /الاختصارات/);
@@ -151,6 +151,13 @@ await page.click('[data-xls=day]'); await dl;
 await page.goto(APP + '#/cust-an/c1'); await wait(400);
 const an = await page.textContent('#view');
 assert.match(an, /مرتجع 1 · تبديل 2/);
+
+// 9. backup reminder (sync off, invoices exist, no backup yet) and it goes away after a backup
+await page.goto(APP + '#/invoices'); await wait(300);
+assert.equal(await page.isVisible('.report-banner.backup'), true, 'backup reminder');
+await page.evaluate(() => localStorage.setItem('lastBackupAt', String(Date.now())));
+await page.goto(APP + '#/car'); await wait(300);
+assert.equal(await page.isVisible('.report-banner.backup'), false);
 
 assert.deepEqual(errors, []);
 await browser.close();

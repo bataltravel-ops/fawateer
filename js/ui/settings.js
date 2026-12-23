@@ -146,6 +146,7 @@ function backup() {
       main.querySelector('[data-export]').onclick = async () => {
         if (await db.exportFile(store.get())) {
           localStorage.setItem('lastBackup', new Date().toLocaleString('en-GB').slice(0, 17));
+          localStorage.setItem('lastBackupAt', String(Date.now()));
           toast('تم حفظ النسخة الاحتياطية');
           store.set(x => x);
         }
